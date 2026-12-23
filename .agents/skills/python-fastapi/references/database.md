@@ -22,7 +22,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    mongodb_url: str
+    mongodb_uri: str
     mongodb_db_name: str
 
 
@@ -66,7 +66,7 @@ from app.users.models import User
 async def mongo_lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     client: AsyncMongoClient[dict[str, object]] = AsyncMongoClient(
-        settings.mongodb_url, serverSelectionTimeoutMS=5000
+        settings.mongodb_uri, serverSelectionTimeoutMS=5000
     )
     await init_beanie(database=client[settings.mongodb_db_name], document_models=[User])
     yield
@@ -76,7 +76,7 @@ async def mongo_lifespan(_: FastAPI) -> AsyncIterator[None]:
 - Every `Document` must be listed in `document_models`.
 - Catch `pymongo.errors.DuplicateKeyError` and return 409.
 - Partial updates: `data.model_dump(exclude_unset=True)` then `await doc.set(...)`.
-- Always `skip`/`limit` lists with a capped limit.
+- Paginate lists with `page`/`limit` and a capped limit: `.skip((page - 1) * limit).limit(limit)`.
 
 ## PostgreSQL with SQLAlchemy 2
 

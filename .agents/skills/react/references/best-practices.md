@@ -55,6 +55,10 @@ Every input to the request goes in the query key.
 
 ## Forms
 
+```bash
+npm install react-hook-form zod @hookform/resolvers
+```
+
 ```tsx
 // src/features/orders/components/OrderForm.tsx
 import { zodResolver } from "@hookform/resolvers/zod";

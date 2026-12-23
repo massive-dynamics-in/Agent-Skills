@@ -25,6 +25,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 | Database (Beanie or SQLAlchemy) | `references/database.md` |
 | Errors, auth, security, deployment | `references/best-practices.md` |
 | Tests | `references/testing.md` |
+| Signup, login, refresh tokens | `references/auth.md` |
 
 ```bash
 uv add "fastapi[standard]" pydantic-settings

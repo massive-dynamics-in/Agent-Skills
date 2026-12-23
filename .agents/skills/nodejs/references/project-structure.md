@@ -39,6 +39,7 @@ For large codebases, group by domain first (`src/modules/orders/{routes,controll
 ```bash
 npm init -y
 npm pkg set type=module engines.node=">=24"
+echo 24 > .nvmrc
 npm install zod pino
 npm install -D typescript@~6.0 @types/node@24 tsx vitest pino-pretty
 npm pkg set scripts.dev="tsx watch --env-file=.env src/server.ts"

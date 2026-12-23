@@ -31,6 +31,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 | App setup, layout, a full resource | `references/project-structure.md` |
 | Middleware, errors, auth, security, performance | `references/best-practices.md` |
 | API and middleware tests | `references/testing.md` |
+| Signup, login, refresh tokens | `references/auth.md` |
 
 ## New endpoint checklist
 

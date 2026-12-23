@@ -36,6 +36,7 @@ schema.index({ email: 1 }, { unique: true, partialFilterExpression: { deleted: f
 - The plugin's `aggregate` hook prepends a `$match`. It fails on an empty pipeline and on pipelines that must start with `$geoNear` or `$search`; test aggregations.
 - Deleting a parent does not cascade. Handle children in the method layer.
 - `Model.delete({})` soft-deletes everything. Never pass an unchecked filter.
+- Do not enable Mongoose's `sanitizeFilter`. It breaks the plugin's `deleted` filter.
 
 ## Migrations
 

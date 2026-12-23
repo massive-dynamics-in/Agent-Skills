@@ -6,6 +6,9 @@ cd my-app
 npm install
 npm install react-router @tanstack/react-query
 npm install i18next react-i18next i18next-browser-languagedetector
+npm install zod react-hook-form @hookform/resolvers
+npm pkg set scripts.typecheck="tsc -b"
+echo 24 > .nvmrc
 ```
 
 Set up `src/i18n/` before the first screen (the `react` skill's `references/i18n.md`), and replace the starter page's text and the `<title>` in `index.html`.
@@ -23,7 +26,7 @@ Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`
 }
 ```
 
-The template does not create a git repository; run `git init` first.
+The template does not create a git repository; run `git init` first. Run `npx prettier --write .` once before the first commit, so the CI format check starts clean.
 
 ## Layout
 

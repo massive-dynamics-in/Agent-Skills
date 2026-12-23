@@ -15,6 +15,8 @@ Vitest does not render async Server Components; cover them end to end.
 ```bash
 npm install -D @types/node@24
 npm install -D vitest @vitejs/plugin-react jsdom @testing-library/react @testing-library/dom
+npm install server-only              # imported by server modules, resolved by Vitest
+npm install -D @playwright/test && npx playwright install
 ```
 
 ```ts

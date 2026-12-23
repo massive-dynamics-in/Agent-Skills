@@ -4,6 +4,8 @@ Action versions below were current in December 2026; check for newer releases. F
 
 ## Node.js
 
+Expects `.nvmrc` and the scripts `lint`, `format:check`, `typecheck`, `test` and `build`. Each framework skill's setup creates them.
+
 ```yaml
 # .github/workflows/ci.yml
 name: CI
@@ -31,7 +33,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npx prettier --check .
+      - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run build

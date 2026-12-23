@@ -7,6 +7,8 @@ description: NestJS application development - modules, controllers, providers, d
 
 Use together with the `nodejs` and `typescript` skills.
 
+If `conventions.md` exists in this folder, read it first. Its rules override this skill. (Delete the file to use community defaults.)
+
 ## Check the major version first
 
 NestJS 12 ships ESM-only packages; new projects use ESM, Vitest and Standard Schema validation. NestJS 11 and earlier use CommonJS, Jest and `class-validator`. Read `package.json` and follow what the project uses. For APIs you are unsure of, check the docs index at https://docs.nestjs.com/llms.txt or the package's type definitions. If the project has its own `AGENTS.md`, read it.

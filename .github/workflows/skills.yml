@@ -1,0 +1,43 @@
+# Checks this repository's skills. Delete it in a project created from the starter.
+name: Skills
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # libraries move, so check weekly as well
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/validate.mjs
+
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [express, nestjs, vite, nextjs, fastapi, postgresql, mongodb, flutter]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: matrix.target == 'fastapi'
+      - uses: subosito/flutter-action@v2
+        if: matrix.target == 'flutter'
+        with:
+          channel: stable
+      - run: node scripts/check-examples.mjs ${{ matrix.target }}

@@ -2,6 +2,11 @@
 
 ```bash
 npx create-next-app@latest my-app --ts --app --src-dir --tailwind --eslint
+cd my-app
+npm install zod
+npm pkg set scripts.typecheck="next typegen && tsc --noEmit"
+npm pkg set scripts.test="vitest run"     # set up Vitest: references/testing.md
+echo 24 > .nvmrc
 ```
 
 ## Commit hook
@@ -20,6 +25,8 @@ npm install -D husky lint-staged prettier eslint-config-prettier
   }
 }
 ```
+
+Run `npx prettier --write .` once before the first commit, so the CI format check starts clean.
 
 In `eslint.config.mjs`, import `prettier` from `eslint-config-prettier/flat` and add it as the last config entry.
 

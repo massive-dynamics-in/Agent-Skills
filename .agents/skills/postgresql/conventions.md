@@ -14,3 +14,27 @@ These override the rest of the `postgresql` skill.
 
 - Business records are soft-deleted (`deleted_at`), never hard-deleted.
 - Ask before running migrations against any shared database.
+
+## Soft delete
+
+Add `deletedAt` to business tables, make unique indexes partial, and filter deleted rows in every read and join.
+
+```ts
+// src/db/soft-delete.ts
+import { isNull, sql } from "drizzle-orm";
+import { pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(), // no .unique(): a deleted email must be reusable
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("customers_email_idx").on(t.email).where(sql`${t.deletedAt} is null`)],
+);
+
+export const notDeleted = isNull(customers.deletedAt);
+// read:   db.select().from(customers).where(and(eq(customers.id, id), notDeleted))
+// delete: db.update(customers).set({ deletedAt: new Date() }).where(eq(customers.id, id))
+```

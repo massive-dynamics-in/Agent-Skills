@@ -5,7 +5,7 @@ Prefer a maintained auth provider or library over hand-built auth when the proje
 ## Passwords
 
 - Argon2id (or bcrypt, cost 12+; note bcrypt ignores input past 72 bytes).
-- Minimum length 8, allow long passphrases, no composition rules; reject known-breached passwords.
+- Minimum length 15 when the password is the only factor, 8 when MFA is also required (NIST SP 800-63B-4). Allow at least 64 characters, no composition rules, no forced periodic changes; reject known-breached passwords.
 - Same message and similar timing for unknown user and wrong password.
 - Rate-limit and back off on login, registration and reset.
 - Reset tokens: random, single use, short lived, stored hashed.

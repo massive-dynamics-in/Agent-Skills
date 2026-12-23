@@ -44,7 +44,10 @@ async def test_duplicate_email_conflicts(client: AsyncClient) -> None:
 
 @pytest.mark.parametrize("body", [{"name": "Ada"}, {"name": "", "email": "a@example.com"}])
 async def test_invalid_body(client: AsyncClient, body: dict[str, str]) -> None:
-    assert (await client.post("/api/v1/users", json=body)).status_code == 422
+    response = await client.post("/api/v1/users", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
 ```
 
 Requires `asyncio_mode = "auto"`.

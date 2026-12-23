@@ -3,6 +3,9 @@
 ```bash
 npx @nestjs/cli@latest new my-api
 cd my-api
+npm install zod
+npm pkg set scripts.typecheck="tsc --noEmit -p tsconfig.json"
+echo 24 > .nvmrc
 npx nest g resource orders
 ```
 

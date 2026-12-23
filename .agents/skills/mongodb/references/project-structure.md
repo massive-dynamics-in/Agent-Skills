@@ -15,7 +15,6 @@ migrations/
 import mongoose from "mongoose";
 
 export async function connectDb(uri: string): Promise<void> {
-  mongoose.set("sanitizeFilter", true);
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 5000,
     maxPoolSize: 10,
@@ -27,7 +26,8 @@ export const disconnectDb = () => mongoose.disconnect();
 ```
 
 - Connect once at startup, fail fast, close on shutdown.
-- `sanitizeFilter` wraps `$`-operators coming from values in `$eq`. It is a safety net, not a replacement for validation. Use `mongoose.trusted()` for your own operators in filters.
+- Stop query injection by validating input with a schema, so a filter only ever receives the types you expect.
+- Mongoose's `sanitizeFilter` option is an extra safety net, but do not enable it with a soft delete plugin: it rewrites the plugin's `$ne` filter and every query fails with `CastError`.
 - In production create indexes through migrations, not `autoIndex`.
 
 ## Model

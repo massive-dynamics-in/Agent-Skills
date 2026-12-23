@@ -25,7 +25,15 @@ Then set up the pre-commit hook (`references/git-hooks.md`).
     └── integration/
 ```
 
-Services that are not published as a package (most web apps) may use a flat `app/` folder instead of `src/`. Set `pythonpath` for pytest accordingly.
+Services that are not published as a package (most web apps) may use a flat `app/` folder instead of `src/`. Create them with `uv init --no-package` and change the two settings below, or pytest cannot import `app` and mypy silently skips it:
+
+```toml
+[tool.mypy]
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+```
 
 ## pyproject.toml
 

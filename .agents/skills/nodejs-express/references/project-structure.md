@@ -16,7 +16,7 @@ src/
 `env.ts`, `logger.ts`, `errors.ts` and `shutdown.ts` come from the `nodejs` skill.
 
 ```bash
-npm install express helmet cors express-rate-limit pino-http zod pino
+npm install express helmet cors express-rate-limit pino-http zod pino jose
 npm install -D @types/express @types/cors supertest @types/supertest
 ```
 
@@ -138,7 +138,9 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, next)
   if (res.headersSent) return next(err);
 
   if (err instanceof AppError) {
-    res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
+    res.status(err.status).json({
+      error: { code: err.code, message: err.message, details: err.details },
+    });
     return;
   }
   // body-parser errors (bad JSON, payload too large) carry a 4xx status
@@ -148,7 +150,9 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, next)
     return;
   }
   logger.error({ err }, "unhandled error");
-  res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Something went wrong" } });
+  res.status(500).json({
+    error: { code: "INTERNAL_ERROR", message: "Something went wrong" },
+  });
 };
 ```
 

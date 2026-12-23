@@ -2,7 +2,7 @@
 
 ## Errors
 
-Services raise `AppError`; handlers convert it. FastAPI already returns 422 for invalid input. Override `RequestValidationError` only to change the response shape, and do not echo sensitive input. Unhandled errors return a plain 500; never enable `debug=True` in production.
+Services raise `AppError`; handlers convert it. Invalid input returns 422, and a `RequestValidationError` handler gives it the same error shape (see `references/project-structure.md`) without echoing the submitted values. `HTTPException` is mapped to the same shape. Unhandled errors return a plain 500; never enable `debug=True` in production.
 
 ## Auth
 

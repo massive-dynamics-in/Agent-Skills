@@ -1,5 +1,43 @@
 # FastAPI project structure
 
+## New project
+
+```bash
+uv init --no-package --python 3.13 my-api     # pin a version every dependency supports
+cd my-api
+rm main.py
+uv add "fastapi[standard]" pydantic-settings
+uv add --dev ruff mypy pytest pytest-asyncio httpx asgi-lifespan
+```
+
+Add to `pyproject.toml`, then set up the commit hook (the `python` skill's `references/git-hooks.md`):
+
+```toml
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+```
+
+uv does not stop you installing a release on a Python version it does not support, so check `requires-python` of key libraries before raising the pin.
+
+## Layout
+
 Group by domain:
 
 ```
@@ -22,8 +60,12 @@ Every package has an `__init__.py`.
 
 ```python
 # app/core/errors.py
+from http import HTTPStatus
+
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 
 class AppError(Exception):
@@ -39,8 +81,27 @@ async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"error": {"code": exc.code, "message": exc.message}}, exc.status)
 
 
+async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)  # noqa: S101
+    # Field and message only. The submitted values are not echoed back.
+    details = [
+        {"field": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    body = {"code": "VALIDATION_FAILED", "message": "Invalid request", "details": details}
+    return JSONResponse({"error": body}, 422)
+
+
+async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, HTTPException)  # noqa: S101
+    body = {"code": HTTPStatus(exc.status_code).name, "message": str(exc.detail)}
+    return JSONResponse({"error": body}, exc.status_code, headers=exc.headers)
+
+
 def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(AppError, app_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
 ```
 
 ```python

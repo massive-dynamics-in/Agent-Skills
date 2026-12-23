@@ -30,7 +30,7 @@ node scripts/setup.mjs --keep react-nextjs,nodejs-express,postgresql,security,te
 
 `--keep` also keeps what a skill builds on (`nodejs-express` brings `nodejs` and `typescript`). It shows what it will delete and asks first; add `--dry-run` to preview. Deleting folders in `.agents/skills/` by hand works too.
 
-Then edit `AGENTS.md` to describe your project, replace this README, and ask your agent to build.
+Then edit `AGENTS.md` to describe your project, replace this README and `LICENSE` with your own, delete `.github/workflows/skills.yml` (it checks this repository's skills), and ask your agent to build.
 
 Common picks:
 
@@ -70,7 +70,7 @@ That creates a junction. Check `git status` before committing afterwards, so the
 
 ## Make them yours
 
-Some skills have a `conventions.md` with opinionated choices: `react`, `flutter`, `nodejs-express`, `python-fastapi`, `mongodb`, `postgresql`. Examples: a `route → controller → method → model` layering, soft delete with `mongoose-delete`, shadcn/ui added by CLI, internationalization from day one, and the agent never starting a database itself.
+Some skills have a `conventions.md` with opinionated choices: `react`, `flutter`, `nodejs-express`, `nodejs-nestjs`, `python-fastapi`, `mongodb`, `postgresql`. Examples: a `route → controller → method → model` layering, soft delete with `mongoose-delete`, shadcn/ui added by CLI, internationalization from day one, and the agent never starting a database itself.
 
 Keep it, edit it, or delete it. Without it the skill falls back to common community practice.
 
@@ -89,5 +89,10 @@ Keep it, edit it, or delete it. Without it the skill falls back to common commun
 - A skill must still make sense when unrelated skills are deleted.
 - If it builds on another skill, add it to `REQUIRES` in `scripts/setup.mjs`.
 - Run `node scripts/validate.mjs`.
+- After changing commands or code examples, run `node scripts/check-examples.mjs <target>`. It builds a project from the skill's own instructions and runs its checks. Targets are `express`, `nestjs`, `vite`, `nextjs`, `fastapi`, `postgresql`, `mongodb` and `flutter`. It needs network access and the tools for that stack, builds Docker images when Docker is running, and never connects to a database.
 
 Version-specific advice was checked in December 2026. Libraries move quickly, and the project's installed versions always win.
+
+## License
+
+MIT. See `LICENSE`.

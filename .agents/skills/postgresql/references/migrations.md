@@ -27,6 +27,15 @@
 
 Backfill in batches by primary key, committing between batches.
 
+### Running these with a migration tool
+
+`CREATE INDEX CONCURRENTLY` fails inside a transaction, and both tools use one.
+
+- **Drizzle:** `drizzle-kit migrate` applies all pending migrations in one transaction. Build the index first as its own deploy step (`psql "$DATABASE_URL" -c 'CREATE INDEX CONCURRENTLY IF NOT EXISTS ...'`), and write `CREATE INDEX IF NOT EXISTS` in the migration so it does nothing there but still creates the index on a new database.
+- **Alembic:** wrap it in `with op.get_context().autocommit_block():` and pass `postgresql_concurrently=True` to `op.create_index`.
+
+For the same reason, release a `NOT VALID` constraint and its `VALIDATE` in separate deploys. In one transaction the first lock is held while the table is validated.
+
 ## Destructive changes
 
 State what will be lost, confirm a backup exists, and get explicit approval before running them against shared data.
