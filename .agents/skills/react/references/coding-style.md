@@ -4,6 +4,8 @@
 
 ```tsx
 // src/features/orders/components/OrderList.tsx
+import { useTranslation } from "react-i18next";
+
 export interface Order {
   id: string;
   title: string;
@@ -16,14 +18,15 @@ interface OrderListProps {
 }
 
 export function OrderList({ orders, onSelect }: OrderListProps) {
-  if (orders.length === 0) return <p>No orders yet.</p>;
+  const { t } = useTranslation();
+  if (orders.length === 0) return <p>{t("no_orders")}</p>;
 
   return (
     <ul>
       {orders.map((order) => (
         <li key={order.id}>
           <button type="button" onClick={() => onSelect(order.id)}>
-            {order.title} ({order.status})
+            <span>{order.title}</span> <span>{t(`STATUS.${order.status}`)}</span>
           </button>
         </li>
       ))}

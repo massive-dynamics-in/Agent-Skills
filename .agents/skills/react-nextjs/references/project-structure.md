@@ -4,20 +4,43 @@
 npx create-next-app@latest my-app --ts --app --src-dir --tailwind --eslint
 ```
 
+## Commit hook
+
+Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`), with ESLint:
+
+```bash
+npm install -D husky lint-staged prettier eslint-config-prettier
+```
+
+```json
+{
+  "lint-staged": {
+    "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": ["eslint --fix --no-warn-ignored", "prettier --write"],
+    "*.{json,css,scss,md,html,yml,yaml}": "prettier --write"
+  }
+}
+```
+
+In `eslint.config.mjs`, import `prettier` from `eslint-config-prettier/flat` and add it as the last config entry.
+
+## Layout
+
 ```
 src/
 ├── app/
-│   ├── layout.tsx            # root layout (required)
-│   ├── page.tsx
-│   ├── error.tsx  not-found.tsx  loading.tsx
-│   ├── (marketing)/          # route group, not in the URL
-│   ├── orders/
+│   ├── [locale]/
+│   │   ├── layout.tsx        # root layout (required)
 │   │   ├── page.tsx
-│   │   ├── [id]/page.tsx
-│   │   ├── actions.ts        # "use server"
-│   │   └── _components/      # private to this route
+│   │   ├── error.tsx  not-found.tsx  loading.tsx
+│   │   ├── (marketing)/      # route group, not in the URL
+│   │   └── orders/
+│   │       ├── page.tsx
+│   │       ├── [id]/page.tsx
+│   │       ├── actions.ts    # "use server"
+│   │       └── _components/  # private to this route
 │   └── api/webhooks/route.ts
 ├── components/               # shared UI
+├── i18n/                     # next-intl config and locales/
 ├── features/                 # domain logic and components
 ├── lib/                      # server and shared utilities
 └── proxy.ts
@@ -37,17 +60,23 @@ src/
 ## Pages with params
 
 ```tsx
-// src/app/orders/[id]/page.tsx
+// src/app/[locale]/orders/[id]/page.tsx
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getOrder } from "@/lib/orders";
 
-export const metadata: Metadata = { title: "Order" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations();
+  return { title: t("order_details") };
+}
 
 export default function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const t = useTranslations();
   return (
-    <Suspense fallback={<p>Loading order...</p>}>
+    <Suspense fallback={<p>{t("loading")}</p>}>
       <OrderDetails params={params} />
     </Suspense>
   );

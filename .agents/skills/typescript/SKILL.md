@@ -1,6 +1,6 @@
 ---
 name: typescript
-description: TypeScript language standards - tsconfig, strict typing, naming, coding style, type design, error typing, linting and formatting. Use when writing or reviewing any .ts or .tsx file, setting up or changing tsconfig/ESLint/Prettier, fixing type errors, or designing types, in frontend or backend code.
+description: TypeScript language standards - tsconfig, strict typing, naming, coding style, type design, error typing, linting, formatting and husky commit hooks. Use when writing or reviewing any .ts or .tsx file, setting up or changing tsconfig/ESLint/Prettier, fixing type errors, or designing types, in frontend or backend code.
 ---
 
 # TypeScript
@@ -20,6 +20,7 @@ The language baseline shared by every JS/TS skill in this repo. Framework skills
 - Validate external data (HTTP, env, files, storage, third-party APIs) with a schema such as Zod, then infer the type from the schema.
 - Named exports. Default exports only where a framework requires them.
 - `import type` for type-only imports.
+- Every new project gets a husky pre-commit hook that lints and formats staged files (`references/git-hooks.md`).
 
 ## References
 
@@ -27,6 +28,7 @@ The language baseline shared by every JS/TS skill in this repo. Framework skills
 |---|---|
 | Naming, style, type design, async, errors | `references/coding-style.md` |
 | tsconfig, versions, ESLint, Prettier | `references/tooling.md` |
+| Pre-commit hook with husky and lint-staged | `references/git-hooks.md` |
 
 ## Done means
 

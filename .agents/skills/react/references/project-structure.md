@@ -15,6 +15,7 @@ src/
 ├── hooks/               # shared hooks
 ├── lib/                 # api client, utilities
 ├── stores/              # global client state
+├── i18n/                # setup and locales/<lang>.json
 └── types/
 ```
 

@@ -11,6 +11,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 
 ## Rules
 
+- **No hardcoded user-facing text, ever.** Every string goes through translations from the first screen, including placeholders, `aria-label`, `alt`, validation messages and errors.
 - Function components and hooks. One component per file.
 - Search for an existing component or hook before writing a new one.
 - Derive during render. Do not store what can be computed, and do not use effects to sync state to state.
@@ -26,8 +27,9 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 | Folder layout, naming | `references/project-structure.md` |
 | Components, hooks, coding style | `references/coding-style.md` |
 | State, data, forms, performance, accessibility | `references/best-practices.md` |
+| Translations (any task that shows text) | `references/i18n.md` |
 | Component and hook tests | `references/testing.md` |
 
 ## Done means
 
-Type check, lint and tests pass, and the UI was checked in a browser when one is available. Say so if it was not.
+Type check, lint and tests pass, no string is hardcoded in the UI, and the UI was checked in a browser when one is available. Say so if it was not.

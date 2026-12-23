@@ -52,7 +52,7 @@ Never cache per-user data under a key that does not include the user. Read cooki
 ## Mutations
 
 ```ts
-// src/app/orders/actions.ts
+// src/app/[locale]/orders/actions.ts
 "use server";
 
 import { updateTag } from "next/cache";
@@ -62,10 +62,11 @@ import { saveOrderTitle } from "@/lib/orders";
 
 const schema = z.object({ id: z.string().min(1), title: z.string().trim().min(1).max(200) });
 
-export async function renameOrder(_previous: { error?: string }, formData: FormData) {
+// Actions return translation keys, not sentences.
+export async function renameOrder(_previous: { error?: "title_required" }, formData: FormData) {
   await requireUser();
   const parsed = schema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "Enter a title" };
+  if (!parsed.success) return { error: "title_required" as const };
 
   // Also check that this user may edit this order.
   await saveOrderTitle(parsed.data.id, parsed.data.title);
@@ -74,7 +75,33 @@ export async function renameOrder(_previous: { error?: string }, formData: FormD
 }
 ```
 
-`requireUser` is your auth helper. Use `useActionState` in the client for pending and error states. Return expected errors; throw unexpected ones.
+`requireUser` is your auth helper. Return expected errors as keys; throw unexpected ones.
+
+```tsx
+// src/app/[locale]/orders/_components/RenameForm.tsx
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useActionState } from "react";
+import { renameOrder } from "../actions";
+
+export function RenameForm({ id }: { id: string }) {
+  const t = useTranslations();
+  const [state, action, pending] = useActionState(renameOrder, {});
+
+  return (
+    <form action={action}>
+      <input type="hidden" name="id" value={id} />
+      <label htmlFor="title">{t("title")}</label>
+      <input id="title" name="title" />
+      {state.error && <p role="alert">{t(state.error)}</p>}
+      <button type="submit" disabled={pending}>
+        {t("save")}
+      </button>
+    </form>
+  );
+}
+```
 
 ## Route handlers
 

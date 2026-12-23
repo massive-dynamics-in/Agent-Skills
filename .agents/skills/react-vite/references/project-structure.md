@@ -5,7 +5,27 @@ npm create vite@latest my-app -- --template react-ts
 cd my-app
 npm install
 npm install react-router @tanstack/react-query
+npm install i18next react-i18next i18next-browser-languagedetector
 ```
+
+Set up `src/i18n/` before the first screen (the `react` skill's `references/i18n.md`), and replace the starter page's text and the `<title>` in `index.html`.
+
+## Commit hook
+
+Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`). The template lints with Oxlint:
+
+```json
+{
+  "lint-staged": {
+    "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": ["oxlint --fix", "prettier --write"],
+    "*.{json,css,scss,md,html,yml,yaml}": "prettier --write"
+  }
+}
+```
+
+The template does not create a git repository; run `git init` first.
+
+## Layout
 
 ```
 index.html
@@ -15,6 +35,7 @@ src/
 ├── main.tsx             # providers and router
 ├── router.tsx
 ├── layouts/
+├── i18n/
 ├── pages/
 ├── features/  components/  hooks/  lib/  stores/   # see the react skill
 └── index.css
@@ -52,10 +73,20 @@ export const router = createBrowserRouter([
     lazy: async () => ({ Component: (await import("./layouts/AppLayout")).AppLayout }),
     children: [
       { index: true, lazy: async () => ({ Component: (await import("./pages/HomePage")).HomePage }) },
-      { path: "*", element: <p>Page not found</p> },
+      { path: "*", lazy: async () => ({ Component: (await import("./pages/NotFoundPage")).NotFoundPage }) },
     ],
   },
 ]);
+```
+
+```tsx
+// src/pages/NotFoundPage.tsx
+import { useTranslation } from "react-i18next";
+
+export function NotFoundPage() {
+  const { t } = useTranslation();
+  return <p>{t("page_not_found")}</p>;
+}
 ```
 
 ```tsx
@@ -64,6 +95,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router/dom";
+import "./i18n";
 import { router } from "./router";
 import "./index.css";
 

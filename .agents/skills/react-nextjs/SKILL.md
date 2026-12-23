@@ -13,6 +13,8 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 
 ## Rules
 
+- **No hardcoded user-facing text**, including metadata and server action errors. Set up `next-intl` before the first page.
+- Set up the husky pre-commit hook when scaffolding (`references/project-structure.md`).
 - Server Components by default. Add `"use client"` only for state, effects, events or browser APIs, as low in the tree as possible.
 - `params`, `searchParams`, `cookies()` and `headers()` are async.
 - Every server action and route handler authenticates, authorizes and validates. They are public endpoints.
@@ -24,6 +26,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 | Task | Read |
 |---|---|
 | Layout and file conventions | `references/project-structure.md` |
+| Translations (set up first) | `references/i18n.md` |
 | Data, caching, mutations, security, performance | `references/best-practices.md` |
 | Tests | `references/testing.md` |
 

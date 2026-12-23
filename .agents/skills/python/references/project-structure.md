@@ -8,6 +8,8 @@ uv add --dev ruff mypy pytest pytest-asyncio
 uv run pytest
 ```
 
+Then set up the pre-commit hook (`references/git-hooks.md`).
+
 ```
 .
 ├── pyproject.toml

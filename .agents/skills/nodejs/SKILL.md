@@ -22,6 +22,7 @@ Runtime baseline for backend code. Framework skills (Express, NestJS) build on i
 - Log structured JSON to stdout; never log secrets, tokens or passwords.
 - Handle `SIGTERM`/`SIGINT` and shut down cleanly.
 - Operational errors are typed and handled; programmer errors crash and restart.
+- New projects lint and format on every commit (husky).
 
 ## References
 

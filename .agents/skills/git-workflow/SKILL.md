@@ -12,6 +12,7 @@ Follow the repository's existing conventions first (`git log`, PR template, cont
 - Commit or push only when asked.
 - Branch from the default branch; do not commit directly to it.
 - Small, focused commits and pull requests.
+- Let commit hooks run. Do not use `--no-verify` unless asked; fix what the hook reports.
 - Read `git status` and the diff before committing; never commit secrets, `.env` or build output.
 - Ask before anything that rewrites shared history or discards work (`push --force`, `reset --hard`, `clean`, deleting branches).
 

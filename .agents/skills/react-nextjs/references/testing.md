@@ -34,7 +34,7 @@ export default defineConfig({
 Test them as functions, mocking `next/cache` and your auth helper. Always include the unauthorized and invalid-input cases.
 
 ```ts
-// src/app/orders/actions.test.ts
+// src/app/[locale]/orders/actions.test.ts
 import { describe, expect, it, vi } from "vitest";
 import { renameOrder } from "./actions";
 
@@ -48,7 +48,34 @@ describe("renameOrder", () => {
     form.set("id", "1");
     form.set("title", " ");
 
-    await expect(renameOrder({}, form)).resolves.toEqual({ error: "Enter a title" });
+    await expect(renameOrder({}, form)).resolves.toEqual({ error: "title_required" });
+  });
+});
+```
+
+## Components with translations
+
+Render inside the provider with the real messages, and look text up from them.
+
+```tsx
+// src/app/[locale]/orders/_components/RenameForm.test.tsx
+import { render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import messages from "@/i18n/locales/en.json";
+import { RenameForm } from "./RenameForm";
+
+vi.mock("../actions", () => ({ renameOrder: vi.fn() }));
+
+describe("RenameForm", () => {
+  it("renders translated labels", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <RenameForm id="1" />
+      </NextIntlClientProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: messages.save })).toBeTruthy();
   });
 });
 ```

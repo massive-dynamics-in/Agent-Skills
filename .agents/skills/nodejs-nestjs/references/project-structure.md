@@ -6,6 +6,23 @@ cd my-api
 npx nest g resource orders
 ```
 
+## Commit hook
+
+Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`). A NestJS 12 project comes with Oxlint and Prettier:
+
+```json
+{
+  "lint-staged": {
+    "*.ts": ["oxlint --type-aware --fix", "prettier --write"],
+    "*.{json,md,yml,yaml}": "prettier --write"
+  }
+}
+```
+
+Older projects use ESLint: `eslint --fix --no-warn-ignored`.
+
+## Layout
+
 ```
 src/
 ├── main.ts

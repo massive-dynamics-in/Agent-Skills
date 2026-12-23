@@ -1,0 +1,141 @@
+# Testing
+
+| Level | Covers | Command |
+|---|---|---|
+| Unit | models, repositories, view models | `flutter test` |
+| Widget | screen states and interaction | `flutter test` |
+| Golden | visual appearance | `flutter test --update-goldens` to accept changes |
+| Integration | real app on a device or emulator | `flutter test integration_test` |
+
+## View model
+
+```dart
+// test/features/orders/orders_view_model_test.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:my_app/features/orders/data/order.dart';
+import 'package:my_app/features/orders/data/orders_repository.dart';
+import 'package:my_app/features/orders/presentation/orders_view_model.dart';
+
+class MockOrdersRepository extends Mock implements OrdersRepository {}
+
+void main() {
+  test('loads orders from the repository', () async {
+    final repository = MockOrdersRepository();
+    when(repository.fetchOrders)
+        .thenAnswer((_) async => const [Order(id: '1', title: 'Desk')]);
+    final container = ProviderContainer.test(
+      overrides: [ordersRepositoryProvider.overrideWithValue(repository)],
+    );
+    container.listen(ordersViewModelProvider, (_, _) {});
+
+    final orders = await container.read(ordersViewModelProvider.future);
+
+    expect(orders.single.title, 'Desk');
+    verify(repository.fetchOrders).called(1);
+  });
+}
+```
+
+## Screen states
+
+```dart
+// test/features/orders/orders_screen_test.dart
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:my_app/core/errors/app_exception.dart';
+import 'package:my_app/features/orders/data/order.dart';
+import 'package:my_app/features/orders/data/orders_repository.dart';
+import 'package:my_app/features/orders/presentation/orders_screen.dart';
+import 'package:my_app/l10n/app_localizations.dart';
+
+class FakeOrdersRepository implements OrdersRepository {
+  FakeOrdersRepository({this.orders = const [], this.error});
+
+  final List<Order> orders;
+  final Exception? error;
+
+  @override
+  Future<List<Order>> fetchOrders() async {
+    if (error case final error?) throw error;
+    return orders;
+  }
+}
+
+Widget app(OrdersRepository repository) => ProviderScope(
+  retry: (_, _) => null,
+  overrides: [ordersRepositoryProvider.overrideWithValue(repository)],
+  child: const MaterialApp(
+    localizationsDelegates: [
+      AppLocalizations.delegate,
+      ...GlobalMaterialLocalizations.delegates,
+    ],
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: OrdersScreen(),
+  ),
+);
+
+void main() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
+
+  testWidgets('lists orders', (tester) async {
+    const orders = [Order(id: '1', title: 'Desk')];
+    await tester.pumpWidget(app(FakeOrdersRepository(orders: orders)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Desk'), findsOneWidget);
+  });
+
+  testWidgets('shows the empty state', (tester) async {
+    await tester.pumpWidget(app(FakeOrdersRepository()));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.noOrders), findsOneWidget);
+  });
+
+  testWidgets('offers retry on failure', (tester) async {
+    const error = AppException(AppErrorKind.offline);
+    await tester.pumpWidget(app(FakeOrdersRepository(error: error)));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.tryAgain), findsOneWidget);
+  });
+}
+```
+
+## Integration
+
+```dart
+// integration_test/app_test.dart
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:my_app/app/app.dart';
+import 'package:my_app/l10n/app_localizations.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('app starts on the orders screen', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: App()));
+    await tester.pump();
+
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(l10n.orders), findsOneWidget);
+  });
+}
+```
+
+Needs a running device or emulator; run it on both platforms. For permission dialogs and other native UI, use `patrol`.
+
+## Rules
+
+- Take expected text from `AppLocalizations`, not literals.
+- Prefer fakes; mock only what you must verify.
+- Find by text, semantics or `Key`, not widget position.
+- `pumpAndSettle` never returns with an endless animation; use `pump(duration)` there.
+- No real network or time in unit and widget tests.
+- Plugins have no native side in `flutter test`: wrap them in your own class and fake it.

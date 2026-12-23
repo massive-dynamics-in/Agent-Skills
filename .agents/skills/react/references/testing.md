@@ -7,6 +7,7 @@ npm install -D vitest jsdom @testing-library/react @testing-library/dom @testing
 ```ts
 // src/test/setup.ts
 import "@testing-library/jest-dom/vitest";
+import "../i18n";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
@@ -22,6 +23,7 @@ Set `environment: "jsdom"` and `setupFiles: ["./src/test/setup.ts"]` in the Vite
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import i18n from "@/i18n";
 import { OrderForm } from "./OrderForm";
 
 describe("OrderForm", () => {
@@ -30,8 +32,8 @@ describe("OrderForm", () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     render(<OrderForm onSubmit={onSubmit} />);
 
-    await user.type(screen.getByLabelText("Title"), "Desk");
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.type(screen.getByLabelText(i18n.t("title")), "Desk");
+    await user.click(screen.getByRole("button", { name: i18n.t("save") }));
 
     expect(onSubmit).toHaveBeenCalledWith({ title: "Desk" }, expect.anything());
   });
@@ -41,9 +43,9 @@ describe("OrderForm", () => {
     const onSubmit = vi.fn();
     render(<OrderForm onSubmit={onSubmit} />);
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: i18n.t("save") }));
 
-    expect(await screen.findByText("Enter a title")).toBeInTheDocument();
+    expect(await screen.findByText(i18n.t("title_required"))).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
@@ -52,6 +54,7 @@ describe("OrderForm", () => {
 ## Rules
 
 - Test what the user sees and does, not internal state or class names.
+- Look up text with `i18n.t(...)`, so wording changes do not break tests.
 - Query priority: `getByRole`, `getByLabelText`, `getByText`; `getByTestId` last.
 - `findBy...` for things that appear later; `queryBy...` to assert absence.
 - Mock the network with MSW, not your own hooks.

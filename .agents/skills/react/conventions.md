@@ -32,16 +32,11 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
 
 Include whatever the API supports: debounced search, sorting, pagination, filters, and loading, empty and error states. Keep these in URL params. Build the pieces once (`DataTable`, `SearchInput`, `TablePagination`, `useListParams`).
 
-## Internationalization (always on)
+## Translation key style
 
-```bash
-npm install i18next react-i18next i18next-browser-languagedetector
-```
-
-- Every user-facing string goes through `t()`, including labels, placeholders, `aria-label`s, toasts and validation messages.
+- Vite uses `react-i18next`, Next.js uses `next-intl`.
 - One flat JSON file per language: `src/i18n/locales/<lang>.json`. No per-screen files or key prefixes. Keys are snake_case and describe the text.
 - Only shared lists are grouped, one level, in UPPERCASE: `"STATUS": { "active": "Active" }`.
-- Update every language file in the same change. Format dates and numbers with `Intl`.
 
 ## Consistency
 

@@ -59,6 +59,7 @@ Keep what the framework CLI generated. Ensure `strict: true`, `module: "esnext"`
 - Use the linter the project already has. Do not add a second one.
 - With ESLint: flat config (`eslint.config.mjs`), `typescript-eslint` recommended type-checked rules, and `no-floating-promises` enabled.
 - One formatter (Prettier or Biome). Never hand-format against it.
+- Run both before every commit: `references/git-hooks.md`.
 
 ## Scripts every project should have
 
@@ -67,6 +68,7 @@ Keep what the framework CLI generated. Ensure `strict: true`, `module: "esnext"`
   "typecheck": "tsc --noEmit",
   "lint": "eslint .",
   "format": "prettier --write .",
+  "format:check": "prettier --check .",
   "test": "vitest run"
 }
 ```

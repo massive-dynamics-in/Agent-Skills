@@ -9,7 +9,9 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 
 ## Rules
 
+- **No hardcoded user-facing text.** Set up translations when scaffolding (see the `react` skill's `references/i18n.md`).
 - Scaffold with the CLI; keep the generated config and add to it.
+- Set up the husky pre-commit hook when scaffolding (`references/project-structure.md`).
 - Client env variables start with `VITE_` and are public. No secrets.
 - Lazy-load routes.
 - Vite does not type-check. Keep `tsc` in the build script.

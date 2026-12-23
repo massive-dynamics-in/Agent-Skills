@@ -58,28 +58,32 @@ Every input to the request goes in the query key.
 ```tsx
 // src/features/orders/components/OrderForm.tsx
 import { zodResolver } from "@hookform/resolvers/zod";
+import type { TFunction } from "i18next";
 import { useForm } from "react-hook-form";
+import { useTranslation } from "react-i18next";
 import { z } from "zod";
 
-const schema = z.object({ title: z.string().trim().min(1, "Enter a title") });
-type Values = z.infer<typeof schema>;
+const createSchema = (t: TFunction) =>
+  z.object({ title: z.string().trim().min(1, t("title_required")) });
+type Values = z.infer<ReturnType<typeof createSchema>>;
 
 export function OrderForm({ onSubmit }: { onSubmit: (values: Values) => Promise<void> }) {
+  const { t } = useTranslation();
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { title: "" } });
+  } = useForm<Values>({ resolver: zodResolver(createSchema(t)), defaultValues: { title: "" } });
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>
-      <label htmlFor="title">Title</label>
+      <label htmlFor="title">{t("title")}</label>
       <input id="title" aria-invalid={!!errors.title} aria-describedby="title-error" {...register("title")} />
       <p id="title-error" role="alert">
         {errors.title?.message}
       </p>
       <button type="submit" disabled={isSubmitting}>
-        Save
+        {t("save")}
       </button>
     </form>
   );

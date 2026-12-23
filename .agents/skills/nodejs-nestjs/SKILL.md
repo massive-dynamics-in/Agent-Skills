@@ -13,6 +13,7 @@ NestJS 12 ships ESM-only packages; new projects use ESM, Vitest and Standard Sch
 
 ## Rules
 
+- Set up the husky pre-commit hook in new projects (`references/project-structure.md`).
 - One module per domain. A module exports only what others need.
 - Controllers handle HTTP; providers hold logic. Inject dependencies, never `new` them.
 - Validate every input. Return response shapes, not database entities.

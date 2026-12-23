@@ -25,6 +25,7 @@ Use the newest version all key dependencies support, and pin it in `.python-vers
 - `logging` (or structlog), not `print`, in applications.
 - Never block the event loop in async code.
 - Never `eval`, `exec` or unpickle untrusted data.
+- New projects lint and format staged files with a pre-commit hook (`references/git-hooks.md`).
 
 ## References
 
@@ -33,6 +34,7 @@ Use the newest version all key dependencies support, and pin it in `.python-vers
 | Layout, pyproject, uv | `references/project-structure.md` |
 | Style, typing, errors, async | `references/coding-style.md` |
 | pytest | `references/testing.md` |
+| Pre-commit hook | `references/git-hooks.md` |
 
 ## Done means
 

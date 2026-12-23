@@ -46,9 +46,43 @@ npm pkg set scripts.build="tsc -p tsconfig.build.json"
 npm pkg set scripts.start="node dist/server.js"
 npm pkg set scripts.typecheck="tsc --noEmit"
 npm pkg set scripts.test="vitest run"
+npm install -D eslint @eslint/js typescript-eslint eslint-config-prettier
+npm pkg set scripts.lint="eslint ."
 ```
 
 `.gitignore`: `node_modules`, `dist`, `coverage`, `.env`.
+
+```js
+// eslint.config.mjs
+import js from "@eslint/js";
+import prettier from "eslint-config-prettier/flat";
+import { defineConfig, globalIgnores } from "eslint/config";
+import tseslint from "typescript-eslint";
+
+export default defineConfig(
+  globalIgnores(["dist", "coverage"]),
+  {
+    files: ["**/*.ts"],
+    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        projectService: { allowDefaultProject: ["*.config.ts"] },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    // Allows async functions that implement an async contract without awaiting yet.
+    rules: { "@typescript-eslint/require-await": "off" },
+  },
+  {
+    // Response bodies are `any` in HTTP tests.
+    files: ["tests/**/*.ts", "**/*.test.ts"],
+    rules: { "@typescript-eslint/no-unsafe-member-access": "off" },
+  },
+  prettier,
+);
+```
+
+Then `git init` and set up the commit hook (the `typescript` skill's `references/git-hooks.md`).
 
 ## File naming
 

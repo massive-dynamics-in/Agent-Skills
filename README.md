@@ -4,12 +4,15 @@ Ready-made agent skills for full-stack projects. Clone, keep the skills your sta
 
 Each skill covers folder structure, coding style, best practices and testing for one technology.
 
+New projects built with them lint and format staged files before every commit: husky for JavaScript and TypeScript, pre-commit for Python, a git hook for Flutter.
+
 ## Skills
 
 | Area | Skills |
 |---|---|
 | Language | `typescript`, `python` |
 | Frontend | `react`, `react-vite`, `react-nextjs` |
+| Mobile (Android and iOS) | `flutter` |
 | Backend | `nodejs`, `nodejs-express`, `nodejs-nestjs`, `python-fastapi` |
 | Database | `mongodb`, `postgresql` |
 | Shared | `api-design`, `security`, `testing`, `devops`, `git-workflow` |
@@ -37,6 +40,7 @@ Common picks:
 | Next.js + Postgres | `react-nextjs,postgresql` |
 | NestJS API | `nodejs-nestjs,postgresql,api-design` |
 | Python API + React | `react-vite,python-fastapi,mongodb` |
+| Flutter app + Node API | `flutter,nodejs-express,mongodb` |
 
 Add `security,testing,devops,git-workflow` to any of them.
 
@@ -66,7 +70,7 @@ That creates a junction. Check `git status` before committing afterwards, so the
 
 ## Make them yours
 
-Some skills have a `conventions.md` with opinionated choices: `react`, `nodejs-express`, `python-fastapi`, `mongodb`, `postgresql`. Examples: a `route → controller → method → model` layering, soft delete with `mongoose-delete`, shadcn/ui added by CLI, internationalization from day one, and the agent never starting a database itself.
+Some skills have a `conventions.md` with opinionated choices: `react`, `flutter`, `nodejs-express`, `python-fastapi`, `mongodb`, `postgresql`. Examples: a `route → controller → method → model` layering, soft delete with `mongoose-delete`, shadcn/ui added by CLI, internationalization from day one, and the agent never starting a database itself.
 
 Keep it, edit it, or delete it. Without it the skill falls back to common community practice.
 
