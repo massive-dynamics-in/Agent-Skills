@@ -19,6 +19,7 @@ const blocks = (path) =>
 /** Write every block that starts with a `// file` or `# file` comment. */
 function extract(cwd, paths, skip = []) {
   for (const path of paths) {
+    if (path.endsWith("conventions.md") && !existsSync(join(skills, path))) continue;
     for (const { body } of blocks(path)) {
       const file = /^(?:\/\/|#) ([\w./[\]-]+\.(?:ts|tsx|mts|mjs|py|dart|json|arb|yaml|conf))\b/.exec(body)?.[1];
       if (!file || skip.includes(file)) continue;
@@ -207,15 +208,16 @@ it("lets public routes through and guards the rest", async () => {
       nodeChecks(app);
       run(app, "npm run test:e2e");
 
-      // Same app with the optional conventions on top.
-      extract(app, ["nodejs-nestjs/conventions.md"]);
-      write(app, "test/guard.e2e-spec.ts", probe(
-        'import { configureApp } from "../src/configure-app.js";',
-        "/api/v1",
-        '{ success: false, error: { code: "UNAUTHORIZED", requestId: expect.any(String) } }',
-      ));
-      nodeChecks(app);
-      run(app, "npm run test:e2e");
+      if (existsSync(join(skills, "nodejs-nestjs/conventions.md"))) {
+        extract(app, ["nodejs-nestjs/conventions.md"]);
+        write(app, "test/guard.e2e-spec.ts", probe(
+          'import { configureApp } from "../src/configure-app.js";',
+          "/api/v1",
+          '{ success: false, error: { code: "UNAUTHORIZED", requestId: expect.any(String) } }',
+        ));
+        nodeChecks(app);
+        run(app, "npm run test:e2e");
+      }
       dockerBuild(app, block("devops/references/docker.md", /dist\/server\.js/).replace("dist/server.js", "dist/main.js"), "nest");
     },
   },
@@ -303,7 +305,10 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, commands("python-fastapi/references/testing.md"));
       runAll(app, commands("python-fastapi/references/auth.md"));
       appendFileSync(join(app, "pyproject.toml"), `\n${block("python-fastapi/references/project-structure.md", /^\[tool\.ruff\]/)}`);
-      extract(app, ["project-structure", "database", "best-practices", "testing", "auth"].map((n) => `python-fastapi/references/${n}.md`));
+      extract(app, [
+        ...["project-structure", "database", "best-practices", "testing", "auth"].map((n) => `python-fastapi/references/${n}.md`),
+        "python-fastapi/conventions.md",
+      ]);
       for (const dir of readdirSync(join(app, "app"), { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory())) {
         appendFileSync(join(dir.parentPath, dir.name, "__init__.py"), "");
       }
@@ -318,6 +323,10 @@ it("lets public routes through and guards the rest", async () => {
       env = { ...env, MONGODB_URI: "mongodb://unused.invalid", MONGODB_DB_NAME: "unused_test", JWT_SECRET: "test-secret-that-is-at-least-32-bytes" };
       runAll(app, ["uv run ruff check --fix .", "uv run ruff format .", "uv lock"]);
       runAll(app, ciSteps("Python"));
+      if (existsSync(join(app, "app/models/soft_delete.py"))) {
+        write(app, "check_soft_delete.py", readFileSync(join(root, "scripts/check-soft-delete.py"), "utf8"));
+        run(app, "uv run python -m check_soft_delete");
+      }
       run(app, 'uv run python -c "import app.core.mongo, app.core.database"');
       dockerBuild(app, block("devops/references/docker.md", /app\.main:app/), "python");
     },

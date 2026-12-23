@@ -18,6 +18,8 @@ These override the rest of the `mongodb` skill.
 
 Apply to every model that holds business data. Never hard-delete those documents.
 
+In Python, follow the Beanie soft delete section of the `python-fastapi` skill's `conventions.md`, if present.
+
 ```ts
 import mongooseDelete from "mongoose-delete";
 
@@ -28,6 +30,8 @@ schema.plugin(mongooseDelete, {
   indexFields: ["deleted", "deletedAt"],
 });
 schema.index({ email: 1 }, { unique: true, partialFilterExpression: { deleted: false } });
+// Queries filter with `deleted: { $ne: true }`, which cannot use the partial index.
+schema.index({ email: 1, deleted: 1 });
 ```
 
 - Delete with `doc.delete(userId)` or `Model.deleteById(id, userId)`; restore with `restore()`.
