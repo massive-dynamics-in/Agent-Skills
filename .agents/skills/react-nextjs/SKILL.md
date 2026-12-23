@@ -1,0 +1,32 @@
+---
+name: react-nextjs
+description: Next.js App Router development - project structure, server and client components, data fetching, caching and Cache Components, server actions, route handlers, proxy, metadata, security, deployment and testing. Use when creating or changing a Next.js app, page, layout, route handler or server action, or debugging rendering, hydration or caching behaviour.
+---
+
+# Next.js (App Router)
+
+Use together with the `react` and `typescript` skills.
+
+## Read the installed version's docs first
+
+Next.js changes APIs between majors. The package ships its documentation in `node_modules/next/dist/docs/`; read the relevant page before writing code, and follow the project's `AGENTS.md` if present. Do not rely on memory for caching APIs. This skill describes Next.js 16.
+
+## Rules
+
+- Server Components by default. Add `"use client"` only for state, effects, events or browser APIs, as low in the tree as possible.
+- `params`, `searchParams`, `cookies()` and `headers()` are async.
+- Every server action and route handler authenticates, authorizes and validates. They are public endpoints.
+- Secrets stay in server code; only `NEXT_PUBLIC_*` reaches the browser.
+- Request interception is `proxy.ts` (formerly `middleware.ts`).
+
+## References
+
+| Task | Read |
+|---|---|
+| Layout and file conventions | `references/project-structure.md` |
+| Data, caching, mutations, security, performance | `references/best-practices.md` |
+| Tests | `references/testing.md` |
+
+## Done means
+
+`npm run build` succeeds (it catches rendering and caching errors that dev does not), and lint, type check and tests pass.

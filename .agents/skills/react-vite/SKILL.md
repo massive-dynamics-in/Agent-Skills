@@ -1,0 +1,25 @@
+---
+name: react-vite
+description: Vite single-page applications with React and TypeScript - project setup, folder structure, routing, env variables, build configuration, performance, deployment and testing. Use when starting a Vite or client-side React app, editing vite.config.ts, setting up routing, or fixing Vite build or dev server issues.
+---
+
+# Vite (React SPA)
+
+Use together with the `react` and `typescript` skills. Choose Vite for client-rendered apps (dashboards, internal tools, apps behind login). If the project needs SEO or server rendering, a framework such as Next.js fits better.
+
+## Rules
+
+- Scaffold with the CLI; keep the generated config and add to it.
+- Client env variables start with `VITE_` and are public. No secrets.
+- Lazy-load routes.
+- Vite does not type-check. Keep `tsc` in the build script.
+
+## References
+
+| Task | Read |
+|---|---|
+| Setup, layout, routing | `references/project-structure.md` |
+| Config, env, performance, deployment | `references/best-practices.md` |
+| Test setup | `references/testing.md` |
+
+Vite 8 builds with Rolldown: custom bundler options go in `build.rolldownOptions`. Check the installed major before editing config.

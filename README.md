@@ -1,0 +1,89 @@
+# Agent Skills Starter
+
+Ready-made agent skills for full-stack projects. Clone, keep the skills your stack needs, delete the rest, and start building.
+
+Each skill covers folder structure, coding style, best practices and testing for one technology.
+
+## Skills
+
+| Area | Skills |
+|---|---|
+| Language | `typescript`, `python` |
+| Frontend | `react`, `react-vite`, `react-nextjs` |
+| Backend | `nodejs`, `nodejs-express`, `nodejs-nestjs`, `python-fastapi` |
+| Database | `mongodb`, `postgresql` |
+| Shared | `api-design`, `security`, `testing`, `devops`, `git-workflow` |
+
+## Quick start
+
+```bash
+git clone <this-repo-url> my-project
+cd my-project
+rm -rf .git && git init
+
+node scripts/setup.mjs --list
+node scripts/setup.mjs --keep react-nextjs,nodejs-express,postgresql,security,testing,git-workflow
+```
+
+`--keep` also keeps what a skill builds on (`nodejs-express` brings `nodejs` and `typescript`). It shows what it will delete and asks first; add `--dry-run` to preview. Deleting folders in `.agents/skills/` by hand works too.
+
+Then edit `AGENTS.md` to describe your project, replace this README, and ask your agent to build.
+
+Common picks:
+
+| Stack | `--keep` |
+|---|---|
+| MERN | `react-vite,nodejs-express,mongodb` |
+| Next.js + Postgres | `react-nextjs,postgresql` |
+| NestJS API | `nodejs-nestjs,postgresql,api-design` |
+| Python API + React | `react-vite,python-fastapi,mongodb` |
+
+Add `security,testing,devops,git-workflow` to any of them.
+
+## Supported tools
+
+Skills use the open `SKILL.md` format, so they are not tied to a model. There is one copy of each, ready after cloning:
+
+```
+.agents/skills/      the skills
+.claude/skills       link to ../.agents/skills
+```
+
+| Tool | Reads |
+|---|---|
+| OpenAI Codex, GitHub Copilot, Cursor and other tools that use the common folder | `.agents/skills/` |
+| Claude Code | `.claude/skills` (the link) |
+
+`AGENTS.md` also points to the skills, for tools that do not load them by themselves. If you do not use Claude Code, you can delete `.claude/`. Tool support changes often, so check your tool's documentation.
+
+**Windows:** Git needs symlink support for the link (turn on Developer Mode, then clone with `git clone -c core.symlinks=true <url>`). If `.claude/skills` arrives as a small text file, repair it:
+
+```bash
+node scripts/setup.mjs --link
+```
+
+That creates a junction. Check `git status` before committing afterwards, so the skills are not added a second time under `.claude/`.
+
+## Make them yours
+
+Some skills have a `conventions.md` with opinionated choices: `react`, `nodejs-express`, `python-fastapi`, `mongodb`, `postgresql`. Examples: a `route → controller → method → model` layering, soft delete with `mongoose-delete`, shadcn/ui added by CLI, internationalization from day one, and the agent never starting a database itself.
+
+Keep it, edit it, or delete it. Without it the skill falls back to common community practice.
+
+## Contributing a skill
+
+```
+.agents/skills/<name>/
+├── SKILL.md          # frontmatter (name, description), core rules, reference table
+├── conventions.md    # optional opinionated overrides
+└── references/       # detail, loaded only when needed
+```
+
+- The `description` decides when a skill is used, so say what it covers and when to use it, on one line, without `": "`.
+- Keep `SKILL.md` short and put detail in `references/`.
+- A skill that builds on another is named `<base>-<name>`, such as `python-fastapi`. Keep folders flat: nested skills are not loaded.
+- A skill must still make sense when unrelated skills are deleted.
+- If it builds on another skill, add it to `REQUIRES` in `scripts/setup.mjs`.
+- Run `node scripts/validate.mjs`.
+
+Version-specific advice was checked in December 2026. Libraries move quickly, and the project's installed versions always win.

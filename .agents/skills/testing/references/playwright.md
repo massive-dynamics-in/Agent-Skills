@@ -1,0 +1,34 @@
+# Playwright
+
+```bash
+npm init playwright@latest
+npx playwright test
+npx playwright test --ui
+npx playwright show-report
+```
+
+```ts
+// e2e/login.spec.ts
+import { expect, test } from "@playwright/test";
+
+test("a user can sign in", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("ada@example.com");
+  await page.getByLabel("Password").fill(process.env.E2E_PASSWORD ?? "");
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+});
+```
+
+## Rules
+
+- Locate by role, label or text; `data-testid` as a fallback; no CSS or XPath chains.
+- Use web-first assertions (`await expect(locator).toBeVisible()`); never `waitForTimeout`.
+- Sign in once in a setup project and reuse `storageState`; keep that file out of git.
+- Seed data through the API, not the UI.
+- Each test runs alone and in parallel.
+- Stub third-party services with `page.route`.
+- In CI: `trace: "on-first-retry"`, upload the report, install browsers with `npx playwright install --with-deps`.
+
+Set `baseURL` and `webServer` in `playwright.config.ts`.

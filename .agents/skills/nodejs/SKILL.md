@@ -1,0 +1,37 @@
+---
+name: nodejs
+description: Node.js backend standards - project structure, configuration, env validation, logging, error handling, async and performance, graceful shutdown, scripts and testing. Use when building or reviewing any Node.js service, CLI, worker or script, whatever the web framework, and when starting a new Node backend.
+---
+
+# Node.js
+
+Runtime baseline for backend code. Framework skills (Express, NestJS) build on it.
+
+## Stack defaults
+
+- Node.js LTS (24 or newer). Pin it in `.nvmrc` and `package.json` `engines`.
+- ESM (`"type": "module"`) with TypeScript.
+- Zod for validation, Pino for logs, Vitest for tests.
+- Prefer built-ins: `fetch`, `node:crypto`, `node:fs/promises`, `--env-file`, `--watch`, `AbortSignal.timeout`.
+
+## Rules
+
+- Read `process.env` in one place only, validate it at startup, and fail fast.
+- Never block the event loop in request paths (no `*Sync`, no heavy CPU loops).
+- Every outbound call has a timeout.
+- Log structured JSON to stdout; never log secrets, tokens or passwords.
+- Handle `SIGTERM`/`SIGINT` and shut down cleanly.
+- Operational errors are typed and handled; programmer errors crash and restart.
+
+## References
+
+| Task | Read |
+|---|---|
+| Folder layout, naming, new project setup | `references/project-structure.md` |
+| Env, logging, errors, shutdown | `references/runtime.md` |
+| Async, performance, streams, jobs | `references/best-practices.md` |
+| Writing tests | `references/testing.md` |
+
+## Done means
+
+`npm run typecheck`, `npm run lint` and `npm test` pass, new env vars are in `.env.example`, and you have said what was not verified.

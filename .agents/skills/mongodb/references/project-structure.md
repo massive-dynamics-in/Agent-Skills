@@ -1,0 +1,83 @@
+# Layout, connection and models
+
+```
+src/
+├── config/db.ts       # connect and disconnect
+├── models/            # one schema per file
+└── repositories/      # queries live here, not in controllers
+migrations/
+```
+
+## Connection
+
+```ts
+// src/config/db.ts
+import mongoose from "mongoose";
+
+export async function connectDb(uri: string): Promise<void> {
+  mongoose.set("sanitizeFilter", true);
+  await mongoose.connect(uri, {
+    serverSelectionTimeoutMS: 5000,
+    maxPoolSize: 10,
+    autoIndex: process.env.NODE_ENV !== "production",
+  });
+}
+
+export const disconnectDb = () => mongoose.disconnect();
+```
+
+- Connect once at startup, fail fast, close on shutdown.
+- `sanitizeFilter` wraps `$`-operators coming from values in `$eq`. It is a safety net, not a replacement for validation. Use `mongoose.trusted()` for your own operators in filters.
+- In production create indexes through migrations, not `autoIndex`.
+
+## Model
+
+```ts
+// src/models/order.ts
+import { type InferSchemaType, model, Schema } from "mongoose";
+
+const orderSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    status: { type: String, enum: ["pending", "paid", "cancelled"], default: "pending", required: true },
+    totalMinor: { type: Number, required: true, min: 0 },
+    currency: { type: String, required: true, uppercase: true, minlength: 3, maxlength: 3 },
+  },
+  { timestamps: true },
+);
+
+orderSchema.index({ userId: 1, createdAt: -1 });
+
+export type Order = InferSchemaType<typeof orderSchema>;
+export const OrderModel = model("Order", orderSchema);
+```
+
+- `timestamps: true` on every model.
+- Secrets use `select: false`.
+- Money is an integer in minor units or `Decimal128`.
+- Mongoose 9 `pre` hooks take no `next`: write `async function () {}` and throw to abort.
+
+## Repository
+
+```ts
+// src/repositories/orders.ts
+import { OrderModel } from "../models/order.js";
+
+export function listUserOrders(userId: string, limit = 20) {
+  return OrderModel.find({ userId })
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(Math.min(limit, 100))
+    .select("status totalMinor currency createdAt")
+    .lean();
+}
+
+export async function markPaid(orderId: string, userId: string) {
+  const result = await OrderModel.updateOne(
+    { _id: orderId, userId, status: "pending" },
+    { $set: { status: "paid" } },
+  );
+  return result.matchedCount === 1;
+}
+```
+
+The owner is part of the filter, so one user cannot read or change another's data.

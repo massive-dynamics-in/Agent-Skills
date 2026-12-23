@@ -1,0 +1,29 @@
+---
+name: nodejs-nestjs
+description: NestJS application development - modules, controllers, providers, dependency injection, validation, guards, interceptors, exception filters, configuration and testing. Use when creating or changing a NestJS app, module, endpoint, guard or provider, or debugging dependency injection errors.
+---
+
+# NestJS
+
+Use together with the `nodejs` and `typescript` skills.
+
+## Check the major version first
+
+NestJS 12 ships ESM-only packages; new projects use ESM, Vitest and Standard Schema validation. NestJS 11 and earlier use CommonJS, Jest and `class-validator`. Read `package.json` and follow what the project uses. For APIs you are unsure of, check the docs index at https://docs.nestjs.com/llms.txt or the package's type definitions. If the project has its own `AGENTS.md`, read it.
+
+## Rules
+
+- One module per domain. A module exports only what others need.
+- Controllers handle HTTP; providers hold logic. Inject dependencies, never `new` them.
+- Validate every input. Return response shapes, not database entities.
+- Throw Nest HTTP exceptions (or domain errors mapped by a filter).
+- Generate with the CLI (`nest g resource orders`) instead of hand-creating boilerplate.
+- In ESM projects relative imports end in `.js`; use `import.meta.dirname`, not `__dirname`.
+
+## References
+
+| Task | Read |
+|---|---|
+| Layout, modules, a full resource | `references/project-structure.md` |
+| Guards, pipes, filters, config, database, security | `references/best-practices.md` |
+| Unit and e2e tests | `references/testing.md` |
