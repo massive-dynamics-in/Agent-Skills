@@ -365,6 +365,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "@/i18n/locales/en.json";
+import { violations } from "@/test/axe";
 import { LoginForm } from "./LoginForm";
 
 vi.mock("../actions", () => ({ signIn: vi.fn().mockResolvedValue({ error: "wrong_credentials" }) }));
@@ -383,6 +384,7 @@ describe("LoginForm", () => {
     fireEvent.click(screen.getByRole("button", { name: messages.sign_in }));
 
     expect(await screen.findByText(messages.wrong_credentials)).toBeTruthy();
+    expect(await violations()).toEqual([]);
   });
 });
 ```

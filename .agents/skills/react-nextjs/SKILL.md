@@ -15,6 +15,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 
 - **No hardcoded user-facing text**, including metadata and server action errors. Set up `next-intl` before the first page.
 - Set the app up as a PWA when scaffolding: installable, with icons and an offline page (`references/pwa.md`).
+- Send the security headers, including a Content Security Policy, from the start (`references/best-practices.md`, "Security").
 - Set up the husky pre-commit hook when scaffolding (`references/project-structure.md`).
 - Server Components by default. Add `"use client"` only for state, effects, events or browser APIs, as low in the tree as possible.
 - `params`, `searchParams`, `cookies()` and `headers()` are async.

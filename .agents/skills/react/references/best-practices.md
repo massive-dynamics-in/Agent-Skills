@@ -189,6 +189,7 @@ Design each screen for desktop, tablet and mobile together, and check all three 
 - Every control has an accessible name; icon-only buttons get `aria-label`.
 - Manage focus in dialogs and after navigation; never remove focus outlines without a replacement.
 - Color is not the only signal; meet WCAG AA contrast.
+- Check it in component and end-to-end tests (`references/testing.md`, the `testing` skill).
 
 ## Security
 

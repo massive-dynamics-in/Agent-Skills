@@ -21,6 +21,29 @@ test("a user can sign in", async ({ page }) => {
 });
 ```
 
+## Accessibility
+
+```bash
+npm install -D @axe-core/playwright
+```
+
+```ts
+// e2e/accessibility.spec.ts
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+test("the sign-in page meets WCAG AA", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+
+  expect(results.violations).toEqual([]);
+});
+```
+
+Add one for each screen, and for states such as an open dialog. It runs in every project, so all three sizes are checked.
+
 ## Rules
 
 - Locate by role, label or text; `data-testid` as a fallback; no CSS or XPath chains.

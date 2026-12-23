@@ -60,6 +60,8 @@ import 'package:my_app/features/orders/data/orders_repository.dart';
 import 'package:my_app/features/orders/presentation/orders_screen.dart';
 import 'package:my_app/l10n/app_localizations.dart';
 
+import '../../accessibility.dart';
+
 class FakeOrdersRepository implements OrdersRepository {
   FakeOrdersRepository({this.pages = const [[]], this.error, this.failingPage});
 
@@ -140,8 +142,34 @@ void main() {
 
     expect(find.text(l10n.tryAgain), findsOneWidget);
   });
+
+  testWidgets('meets the accessibility guidelines', (tester) async {
+    await tester.pumpWidget(app(FakeOrdersRepository(pages: pages)));
+    await tester.pumpAndSettle();
+
+    await expectAccessible(tester);
+  });
 }
 ```
+
+## Accessibility
+
+```dart
+// test/accessibility.dart
+import 'package:flutter_test/flutter_test.dart';
+
+/// Checks tap target sizes, labels and text contrast of what is on screen.
+Future<void> expectAccessible(WidgetTester tester) async {
+  final semantics = tester.ensureSemantics();
+  await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+  await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+  await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+  await expectLater(tester, meetsGuideline(textContrastGuideline));
+  semantics.dispose();
+}
+```
+
+Call it in each screen's widget test, also with errors or a dialog showing. Still try the screen with TalkBack, VoiceOver and large text: the checks do not cover those.
 
 ## Structure
 

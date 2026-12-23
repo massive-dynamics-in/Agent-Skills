@@ -37,7 +37,7 @@ Read `references/project-structure.md` before creating a file. A layout in `conv
 | State, data, forms, performance, accessibility | `references/best-practices.md` |
 | Translations (any task that shows text) | `references/i18n.md` |
 | Sign-in, tokens, session renewal | `references/auth.md` |
-| Component and hook tests | `references/testing.md` |
+| Component, hook and accessibility tests | `references/testing.md` |
 
 ## Done means
 

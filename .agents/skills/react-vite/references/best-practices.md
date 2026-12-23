@@ -42,7 +42,7 @@ npm run preview    # local check of the build
 
 - Static host or CDN with a fallback to `index.html` for client routes.
 - Cache `assets/*` for a year (`immutable`); never cache `index.html`, `sw.js`, `registerSW.js` or `manifest.webmanifest`, or updates do not reach users.
-- Set security headers (CSP, `X-Content-Type-Options`) at the host.
+- Set security headers at the host: a Content Security Policy, HSTS, `X-Content-Type-Options` and frame restrictions. The nginx config in the `devops` skill's `references/docker.md` has them; a static host takes the same values in its own format.
 - The dev server and `preview` are not production servers.
 
 ## Common problems

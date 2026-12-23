@@ -132,9 +132,45 @@ For redirects, rewrites and optimistic checks, with a `matcher`. It is not the o
 ## Security
 
 - Authorize in the data layer, not only in layouts (layouts do not re-run on every navigation).
-- Set security headers in `next.config.ts` or the proxy; consider a CSP.
+- Send security headers from the start (below).
 - Keep Next.js patched.
 - Do not log or serialize whole user records.
+
+```ts
+// src/lib/security-headers.ts
+const dev = process.env.NODE_ENV === "development";
+
+// Prerendered pages cannot carry a nonce, so inline scripts are allowed.
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: data:",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+export const securityHeaders = [
+  { key: "Content-Security-Policy", value: csp },
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+```
+
+```ts
+// add to next.config.ts
+import { securityHeaders } from "./src/lib/security-headers";
+
+// in nextConfig:
+headers: async () => [{ source: "/:path*", headers: securityHeaders }],
+```
+
+Name each other origin the browser calls or loads from in the policy (`connect-src`, `img-src`). The policy stops scripts from other origins, framing and form posts elsewhere, but not an injected inline script. Where that is required, use a nonce set in the proxy, which renders every page per request and gives up Cache Components' static shell (see the bundled `content-security-policy.md`).
 
 ## Performance
 

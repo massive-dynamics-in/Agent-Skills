@@ -3,7 +3,7 @@
 Companion to `conventions.md`. Users, authentication and a paginated, soft-deletable order list with Beanie, end to end. `app/models/soft_delete.py` is in `conventions.md`.
 
 ```bash
-uv add beanie pyjwt argon2-cffi
+uv add beanie pyjwt argon2-cffi limits
 uv add --dev import-linter
 ```
 
@@ -65,13 +65,14 @@ DOCUMENTS = [User, RefreshToken, Order]
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     # tz_aware makes stored datetimes comparable with datetime.now(UTC).
     client: AsyncMongoClient[dict[str, object]] = AsyncMongoClient(
         settings.mongodb_uri, serverSelectionTimeoutMS=5000, tz_aware=True
     )
     await init_beanie(database=client[settings.mongodb_db_name], document_models=DOCUMENTS)
+    app.state.readiness_checks["mongodb"] = lambda: client.admin.command("ping")
     yield
     await client.close()
 ```
@@ -300,6 +301,61 @@ class Transport:
 
 
 Tokens = Annotated[Transport, Depends()]
+```
+
+```python
+# app/utils/rate_limit.py
+import math
+import time
+
+from fastapi import HTTPException, Request, status
+from limits import RateLimitItemPerMinute
+from limits.aio.storage import MemoryStorage
+from limits.aio.strategies import MovingWindowRateLimiter
+
+
+class RateLimit:
+    """Dependency: this many attempts per client address and path in a window of minutes."""
+
+    def __init__(self, attempts: int, minutes: int) -> None:
+        self._limit = RateLimitItemPerMinute(attempts, minutes)
+        # One count per process. With several instances, use `limits.aio.storage.RedisStorage`.
+        self._limiter = MovingWindowRateLimiter(MemoryStorage())
+
+    async def __call__(self, request: Request) -> None:
+        key = (request.url.path, request.client.host if request.client else "unknown")
+        if await self._limiter.hit(self._limit, *key):
+            return
+        window = await self._limiter.get_window_stats(self._limit, *key)
+        retry_after = str(max(1, math.ceil(window.reset_time - time.time())))
+        headers = {"retry-after": retry_after}
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests", headers)
+```
+
+```python
+# app/utils/readiness.py
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+logger = logging.getLogger(__name__)
+
+Check = Callable[[], Awaitable[object]]
+
+
+async def failed_checks(checks: dict[str, Check], seconds: float = 2) -> list[str]:
+    """Names of the dependencies that cannot be reached."""
+
+    async def reachable(name: str, check: Check) -> bool:
+        try:
+            await asyncio.wait_for(check(), seconds)
+        except Exception:
+            logger.warning("Readiness check failed: %s", name, exc_info=True)
+            return False
+        return True
+
+    results = await asyncio.gather(*(reachable(name, check) for name, check in checks.items()))
+    return [name for name, ok in zip(checks, results, strict=True) if not ok]
 ```
 
 ```python
@@ -771,29 +827,37 @@ async def delete_order(order_id: PydanticObjectId, current: CurrentUserId) -> No
 
 ```python
 # app/routes/auth.py
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 
 from app.controllers import auth as auth_controller
 from app.models.auth import LoginIn, RefreshIn, RegisterIn, TokenPair
 from app.utils.cookies import Tokens
 from app.utils.errors import error_responses
+from app.utils.rate_limit import RateLimit
 from app.utils.responses import Success
 
-# Rate-limit register and login at the proxy or with a library such as slowapi.
 router = APIRouter(prefix="/auth", tags=["auth"], responses=error_responses(422))
+# 10 attempts in 15 minutes per address, for each of register and login.
+sign_in_limit = RateLimit(attempts=10, minutes=15)
 
 
 @router.post(
     "/register",
     status_code=status.HTTP_201_CREATED,
-    responses=error_responses(409),
+    responses=error_responses(409, 429),
     response_model_exclude_none=True,
+    dependencies=[Depends(sign_in_limit)],
 )
 async def register(data: RegisterIn, tokens: Tokens) -> Success[TokenPair]:
     return tokens.send(await auth_controller.register(data))
 
 
-@router.post("/login", responses=error_responses(401), response_model_exclude_none=True)
+@router.post(
+    "/login",
+    responses=error_responses(401, 429),
+    response_model_exclude_none=True,
+    dependencies=[Depends(sign_in_limit)],
+)
 async def login(data: LoginIn, tokens: Tokens) -> Success[TokenPair]:
     return tokens.send(await auth_controller.login(data))
 
@@ -811,11 +875,12 @@ async def logout(tokens: Tokens, data: RefreshIn | None = None) -> None:
 
 ```python
 # app/main.py
-from fastapi import FastAPI
+from fastapi import FastAPI, Response, status
 
 from app.routes import auth, order, user
 from app.utils.db import lifespan
 from app.utils.errors import register_error_handlers
+from app.utils.readiness import Check, failed_checks
 
 
 def create_app() -> FastAPI:
@@ -828,6 +893,17 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    # Ready for traffic: add a check wherever a connection is opened.
+    checks: dict[str, Check] = {}
+    app.state.readiness_checks = checks
+
+    @app.get("/ready")
+    async def ready(response: Response) -> dict[str, object]:
+        failed = await failed_checks(checks)
+        if failed:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "unavailable" if failed else "ok", "failed": failed}
 
     return app
 
@@ -848,6 +924,7 @@ from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
 from app.main import create_app
+from app.routes.auth import sign_in_limit
 from app.utils.security import create_access_token
 from app.utils.settings import get_settings
 
@@ -863,7 +940,9 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
     # Return the 500 response instead of raising it in the test.
-    transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
+    app = create_app()
+    app.dependency_overrides[sign_in_limit] = lambda: None  # tested on its own
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test/api/v1") as ac:
         yield ac
 
@@ -881,8 +960,9 @@ def auth_header(user_id: PydanticObjectId) -> dict[str, str]:
 ```python
 # tests/test_auth.py
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
+from app.main import create_app
 from app.methods import auth as auth_methods
 from app.models.auth import TokenPair
 
@@ -915,6 +995,21 @@ async def test_browser_token_stays_in_a_cookie(
     await client.post("/auth/refresh", headers=cookie)  # what another site can send
     await client.post("/auth/refresh", headers={**cookie, **BROWSER})
     assert received == ["", "r1"]
+
+
+async def test_sign_in_attempts_are_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(*_: str) -> None:
+        return None
+
+    monkeypatch.setattr(auth_methods, "login", refuse)
+    account = {"email": "ada@example.com", "password": "wrong horse battery"}
+    # An address of its own, so no other test's attempts are counted here.
+    transport = ASGITransport(app=create_app(), client=("203.0.113.9", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test/api/v1") as ac:
+        responses = [await ac.post("/auth/login", json=account) for _ in range(11)]
+
+    assert [response.status_code for response in responses] == [401] * 10 + [429]
+    assert int(responses[-1].headers["retry-after"]) > 0
 ```
 
 ```python

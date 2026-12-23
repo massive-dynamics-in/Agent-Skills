@@ -257,6 +257,27 @@ Protect a route with `authenticate(secret)`, and check ownership of the record i
 
 The limit counts by IP address. Behind a proxy, or a web server that calls the API for its users (Next.js), set `trust proxy` (`references/best-practices.md`) or everyone shares one count.
 
+## API documentation
+
+```ts
+// src/schemas/auth-docs.ts
+import { z } from "zod";
+import { json, responds } from "./api-docs.js";
+import { loginSchema, refreshSchema, registerSchema } from "./auth.js";
+
+// refreshToken is absent when it travels in the cookie.
+const tokens = z.object({ accessToken: z.string(), refreshToken: z.string().optional() });
+
+export const authPaths = {
+  "/api/v1/auth/register": { post: { requestBody: json(registerSchema), responses: responds(201, tokens) } },
+  "/api/v1/auth/login": { post: { requestBody: json(loginSchema), responses: responds(200, tokens) } },
+  "/api/v1/auth/refresh": { post: { requestBody: json(refreshSchema), responses: responds(200, tokens) } },
+  "/api/v1/auth/logout": { post: { requestBody: json(refreshSchema), responses: responds(204) } },
+};
+```
+
+Add `...authPaths` to `paths` in `schemas/openapi.ts`.
+
 ## Tests
 
 ```ts

@@ -90,32 +90,44 @@ EXPOSE 8080
 
 ```nginx
 # nginx.conf
+# nginx.conf
+# Built files have hashed names and are cached for a year; everything else is checked on each load.
+map $uri $cache_control {
+  ~^/assets/ "public, max-age=31536000, immutable";
+  default "no-cache";
+}
+
 server {
   listen 8080;
   root /usr/share/nginx/html;
+  server_tokens off;
+
+  # A location with an add_header of its own drops all of these, so every header is set here.
+  add_header Cache-Control $cache_control;
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy strict-origin-when-cross-origin always;
+  add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 
   location /assets/ {
-    add_header Cache-Control "public, max-age=31536000, immutable";
-    add_header X-Content-Type-Options nosniff always;
     try_files $uri =404;
   }
 
   # A PWA's manifest; nginx has no content type for it.
   location = /manifest.webmanifest {
     default_type application/manifest+json;
-    add_header Cache-Control "no-cache";
-    add_header X-Content-Type-Options nosniff always;
   }
 
   location / {
-    add_header Cache-Control "no-cache";
-    add_header X-Content-Type-Options nosniff always;
     try_files $uri /index.html;
   }
 }
 ```
 
 If the app calls a relative `/api`, route that path to the backend with a `location /api/` block or at the load balancer.
+
+The Content Security Policy allows only the app's own origin. Name each other origin the app uses, such as an absolute `VITE_API_URL` in `connect-src` or an image CDN in `img-src`, and check the browser console after a change: a blocked request is reported there. Add `includeSubDomains` to `Strict-Transport-Security` only when every subdomain serves HTTPS.
 
 ## .dockerignore
 

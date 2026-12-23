@@ -55,12 +55,13 @@ from app.orders.models import Order
 
 
 @asynccontextmanager
-async def mongo_lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def mongo_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     client: AsyncMongoClient[dict[str, object]] = AsyncMongoClient(
         settings.mongodb_uri, serverSelectionTimeoutMS=5000
     )
     await init_beanie(database=client[settings.mongodb_db_name], document_models=[Order])
+    app.state.readiness_checks["mongodb"] = lambda: client.admin.command("ping")
     yield
     await client.close()
 ```
@@ -101,4 +102,4 @@ async def session_scope(
         yield session
 ```
 
-Wrap `session_scope` in a dependency: one session and one transaction per request. Use `Depends(..., scope="function")` if the commit must finish before the response is sent. Never share a session between concurrent tasks. Lazy loading does not work in async code, so use `selectinload`/`joinedload`. Schema changes go through Alembic.
+Register `/ready`'s check in `lifespan`, with a function that runs `select 1` in a session. Wrap `session_scope` in a dependency: one session and one transaction per request. Use `Depends(..., scope="function")` if the commit must finish before the response is sent. Never share a session between concurrent tasks. Lazy loading does not work in async code, so use `selectinload`/`joinedload`. Schema changes go through Alembic.

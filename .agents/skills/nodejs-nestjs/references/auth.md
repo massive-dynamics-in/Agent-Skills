@@ -26,6 +26,9 @@ export const loginSchema = z.strictObject({ email, password: z.string().min(1).m
 // The body is empty when the token travels in the cookie.
 export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(200).optional() }).default({});
 
+// refreshToken is absent when it travels in the cookie. For the API documentation.
+export const tokensSchema = z.object({ accessToken: z.string(), refreshToken: z.string().optional() });
+
 export type CredentialsDto = z.infer<typeof loginSchema>;
 export type RefreshDto = z.infer<typeof refreshSchema>;
 ```
@@ -135,9 +138,10 @@ import { Body, Controller, HttpCode, Post, Req, Res, UseGuards } from "@nestjs/c
 import { ConfigService } from "@nestjs/config";
 import { ThrottlerGuard } from "@nestjs/throttler";
 import type { CookieOptions, Request, Response } from "express";
+import { ApiSuccess } from "../common/api-docs.js";
 import { Public } from "../common/public.decorator.js";
 import { AuthService, REFRESH_TTL_MS, type TokenPair } from "./auth.service.js";
-import { type CredentialsDto, loginSchema, type RefreshDto, refreshSchema, registerSchema } from "./dto/auth.dto.js";
+import { type CredentialsDto, loginSchema, type RefreshDto, refreshSchema, registerSchema, tokensSchema } from "./dto/auth.dto.js";
 
 const COOKIE = "refresh_token";
 /** A browser asks for the cookie with this header, which another site cannot send. */
@@ -152,6 +156,7 @@ export class AuthController {
   ) {}
 
   @Post("register")
+  @ApiSuccess(201, tokensSchema)
   @UseGuards(ThrottlerGuard)
   async register(
     @Body({ schema: registerSchema }) dto: CredentialsDto,
@@ -162,6 +167,7 @@ export class AuthController {
   }
 
   @Post("login")
+  @ApiSuccess(200, tokensSchema)
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
   async login(
@@ -173,6 +179,7 @@ export class AuthController {
   }
 
   @Post("refresh")
+  @ApiSuccess(200, tokensSchema)
   @HttpCode(200)
   async refresh(
     @Body({ schema: refreshSchema }) dto: RefreshDto,

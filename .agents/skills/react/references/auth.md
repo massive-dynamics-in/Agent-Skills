@@ -271,6 +271,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { violations } from "@/test/axe";
 import { server } from "@/test/server";
 import { LoginForm } from "./LoginForm";
 
@@ -296,6 +297,7 @@ describe("LoginForm", () => {
     await user.click(submit);
     expect(await screen.findByText(i18n.t("wrong_credentials"))).toBeInTheDocument();
     expect(onSignedIn).not.toHaveBeenCalled();
+    expect(await violations()).toEqual([]);
 
     await user.click(submit);
     await vi.waitFor(() => expect(onSignedIn).toHaveBeenCalled());

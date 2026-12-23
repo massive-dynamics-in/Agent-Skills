@@ -55,7 +55,7 @@ Group by domain:
 app/
 ├── __init__.py
 ├── main.py              # create app, lifespan, routers, error handlers
-├── core/                # settings, database, security, errors
+├── core/                # settings, database, security, errors, readiness
 └── orders/
     ├── __init__.py
     ├── router.py        # HTTP
@@ -74,15 +74,31 @@ Every package has an `__init__.py`.
 import logging
 import re
 from http import HTTPStatus
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 logger = logging.getLogger(__name__)
 REQUEST_ID = re.compile(r"[\w-]{1,128}")
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    details: list[dict[str, str]]
+    request_id: str
+
+
+class ErrorOut(BaseModel):
+    """The error shape, for OpenAPI."""
+
+    success: Literal[False]
+    error: ErrorBody
 
 
 class AppError(Exception):
@@ -384,13 +400,40 @@ async def list_products(params: Pagination, service: Service) -> Page[ProductOut
 ```
 
 ```python
+# app/core/readiness.py
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+logger = logging.getLogger(__name__)
+
+Check = Callable[[], Awaitable[object]]
+
+
+async def failed_checks(checks: dict[str, Check], seconds: float = 2) -> list[str]:
+    """Names of the dependencies that cannot be reached."""
+
+    async def reachable(name: str, check: Check) -> bool:
+        try:
+            await asyncio.wait_for(check(), seconds)
+        except Exception:
+            logger.warning("Readiness check failed: %s", name, exc_info=True)
+            return False
+        return True
+
+    results = await asyncio.gather(*(reachable(name, check) for name, check in checks.items()))
+    return [name for name, ok in zip(checks, results, strict=True) if not ok]
+```
+
+```python
 # app/main.py
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response, status
 
-from app.core.errors import register_error_handlers
+from app.core.errors import ErrorOut, register_error_handlers
+from app.core.readiness import Check, failed_checks
 from app.orders.router import router as orders_router
 from app.orders.service import OrderService
 from app.products.router import router as products_router
@@ -404,7 +447,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="API", lifespan=lifespan)
+    app = FastAPI(
+        title="API",
+        lifespan=lifespan,
+        # Documents what is really sent, instead of FastAPI's own 422 shape.
+        responses={"default": {"model": ErrorOut, "description": "Error"}},
+    )
     register_error_handlers(app)
     app.include_router(products_router, prefix="/api/v1")
     app.include_router(orders_router, prefix="/api/v1")
@@ -413,6 +461,17 @@ def create_app() -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    # Ready for traffic: add a check wherever a connection is opened.
+    checks: dict[str, Check] = {}
+    app.state.readiness_checks = checks
+
+    @app.get("/ready")
+    async def ready(response: Response) -> dict[str, object]:
+        failed = await failed_checks(checks)
+        if failed:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return {"status": "unavailable" if failed else "ok", "failed": failed}
+
     return app
 
 
@@ -420,3 +479,5 @@ app = create_app()
 ```
 
 Set `JWT_SECRET` (32 bytes or more) in `.env`, with a placeholder in `.env.example`.
+
+FastAPI serves the API documentation at `/docs` and `/openapi.json`. For a private API, pass `openapi_url=None` to `FastAPI` in production. `/health` says the process is up; `/ready` answers 503 while a dependency cannot be reached, so point the load balancer's readiness probe at it.

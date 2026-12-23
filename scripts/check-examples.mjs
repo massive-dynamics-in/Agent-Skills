@@ -140,15 +140,16 @@ const docker = (() => {
   }
 })();
 
-function dockerBuild(cwd, dockerfile, name) {
+function dockerBuild(cwd, dockerfile, name, inImage) {
   if (!docker) return console.log(`  (Docker is not running, ${name} image not built)`);
   write(cwd, "Dockerfile", dockerfile);
   write(cwd, ".dockerignore", block("devops/references/docker.md", /^node_modules\n/));
   run(cwd, `docker build -q -t skills-check-${name} .`);
+  if (inImage) run(cwd, `docker run --rm skills-check-${name} ${inImage}`);
   run(cwd, `docker image rm skills-check-${name}`);
 }
 
-/** Run the built app and ask for what a browser needs to install it. */
+/** Run the built app and ask for what a browser needs to install it, and for the security headers. */
 function checkNextPwa(app) {
   const port = 3999;
   const get = (path) => `curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:${port}${path}`;
@@ -158,6 +159,8 @@ function checkNextPwa(app) {
     for (const path of ["/sw.js", "/en/offline", "/favicon.ico", ...manifest.icons.map((icon) => icon.src)]) {
       run(app, `${get(path)} -o /dev/null`);
     }
+    const headers = run(app, `${get("/en/offline")} -o /dev/null -D -`);
+    if (!/^content-security-policy:/im.test(headers)) throw new Error("react-nextjs: expected the security headers");
   } finally {
     process.kill(-server.pid);
   }
@@ -251,6 +254,9 @@ const targets = {
         'import { ordersRouter } from "./orders.js";',
       ].join("\n"));
       appendFileSync(join(app, "src/routes/index.ts"), block("nodejs-express/references/auth.md", /^apiRouter\.use\("\/auth"/));
+      // "Add ...authPaths" in auth.md.
+      edit(app, "src/schemas/openapi.ts", "  paths: {\n", "  paths: {\n    ...authPaths,\n");
+      edit(app, "src/schemas/openapi.ts", 'import { createOrderSchema', 'import { authPaths } from "./auth-docs.js";\nimport { createOrderSchema');
       nodeChecks(app);
       mustFail(app, "src/services/probe.ts", 'export * from "../controllers/orders.js";\n', "npx eslint src/services/probe.ts", "no-restricted-imports");
       dockerBuild(app, block("devops/references/docker.md", /dist\/server\.js/), "node");
@@ -264,7 +270,7 @@ const targets = {
       runAll(app, commands("nodejs-express/conventions-examples.md"));
       extract(app, ["typescript/references/tooling.md", ...["project-structure", "best-practices", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`)]);
       // The files conventions-examples.md says to take from the references unchanged.
-      extract(app, ["project-structure", "best-practices", "auth"].map((n) => `nodejs-express/references/${n}.md`), [], [
+      extract(app, ["project-structure", "best-practices", "auth", "testing"].map((n) => `nodejs-express/references/${n}.md`), [], [
         "src/app.ts",
         "src/server.ts",
         "src/middlewares/validate.ts",
@@ -273,6 +279,12 @@ const targets = {
         "src/utils/response.ts",
         "src/utils/request-id.ts",
         "src/utils/refresh-cookie.ts",
+        "src/utils/readiness.ts",
+        "src/routes/docs.ts",
+        "src/schemas/api-docs.ts",
+        "src/schemas/auth-docs.ts",
+        "tests/integration/openapi.test.ts",
+        "tests/integration/ready.test.ts",
         "src/schemas/id.ts",
         "src/schemas/pagination.ts",
         "src/schemas/auth.ts",
@@ -317,10 +329,11 @@ const targets = {
         "import { envSchema } from './config/env.js';",
         "import { HealthController } from './health/health.controller.js';",
         "import { AuthModule } from './auth/auth.module.js';",
+        "import { TerminusModule } from '@nestjs/terminus';",
         "",
         "@Module({",
       ].join("\n"));
-      edit(app, "src/app.module.ts", "imports: [", "imports: [ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }), AuthModule, ");
+      edit(app, "src/app.module.ts", "imports: [", "imports: [ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }), TerminusModule, AuthModule, ");
       edit(app, "src/app.module.ts", "providers: [", "controllers: [HealthController], providers: [jwtSecretProvider, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_PIPE, useValue: validationPipe }, { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor }, { provide: APP_FILTER, useClass: ApiExceptionFilter }, ");
       edit(app, "src/app.module.ts", "import { ConfigModule, ConfigService }", "import { ConfigModule }");
       // "In the generated main.ts" in project-structure.md.
@@ -439,7 +452,8 @@ it("lets public routes through and guards the rest", async () => {
       mustFail(app, "src/Hardcoded.tsx", 'export function Hardcoded() {\n  return <input placeholder="Search" />;\n}\n', "npx oxlint src/Hardcoded.tsx", "no-literal-string");
       mustFail(app, "src/services/probe.ts", 'export * from "../features/orders/api";\n', "npx oxlint src/services/probe.ts", "no-restricted-imports");
       write(app, "nginx.conf", block("devops/references/docker.md", /^# nginx\.conf/));
-      dockerBuild(app, block("devops/references/docker.md", /nginx-unprivileged/), "vite");
+      // A build does not read the nginx config, so ask nginx to.
+      dockerBuild(app, block("devops/references/docker.md", /nginx-unprivileged/), "vite", "nginx -t");
     },
   },
 
@@ -553,6 +567,9 @@ it("lets public routes through and guards the rest", async () => {
       ].join("\n"));
       edit(app, "eslint.config.mjs", "]);", "  noLiteralStrings,\n  ...boundaries,\n  prettier,\n]);");
       edit(app, "next.config.ts", "cacheComponents: true,", 'cacheComponents: true, output: "standalone",');
+      // "add to next.config.ts" in best-practices.md, under Security.
+      edit(app, "next.config.ts", "const nextConfig", 'import { securityHeaders } from "./src/lib/security-headers";\n\nconst nextConfig');
+      edit(app, "next.config.ts", "cacheComponents: true,", 'cacheComponents: true, headers: async () => [{ source: "/:path*", headers: securityHeaders }],');
       // "Render <ServiceWorker />" in pwa.md.
       const layout = "src/app/[locale]/layout.tsx";
       edit(app, layout, "<NextIntlClientProvider>{children}</NextIntlClientProvider>", "<NextIntlClientProvider>\n          <ServiceWorker />\n          {children}\n        </NextIntlClientProvider>");

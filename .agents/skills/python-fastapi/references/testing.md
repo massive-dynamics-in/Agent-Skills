@@ -83,6 +83,29 @@ async def test_an_error_can_be_found_in_the_log(
     assert response.json()["error"]["request_id"] == "trace-123"
     assert response.headers["x-request-id"] == "trace-123"
     assert "request_id=trace-123" in caplog.text
+
+
+async def test_openapi_describes_the_real_errors(client: AsyncClient) -> None:
+    schema = (await client.get("/openapi.json")).json()
+
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+    responses = schema["paths"]["/api/v1/orders"]["post"]["responses"]
+    error = responses["default"]["content"]["application/json"]["schema"]
+    assert error == {"$ref": "#/components/schemas/ErrorOut"}
+
+
+async def test_ready_reports_what_cannot_be_reached() -> None:
+    async def down() -> None:
+        raise ConnectionError("no route to the database")
+
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        assert (await ac.get("/ready")).status_code == 200
+        app.state.readiness_checks["database"] = down
+        response = await ac.get("/ready")
+
+    assert response.status_code == 503
+    assert response.json() == {"status": "unavailable", "failed": ["database"]}
 ```
 
 Requires `asyncio_mode = "auto"`.

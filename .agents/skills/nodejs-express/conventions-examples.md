@@ -2,10 +2,12 @@
 
 Companion to `conventions.md`. Users, authentication and a paginated order list, end to end.
 
-Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `middlewares/error-handler.ts`, `utils/response.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/request-id.ts`, `utils/shutdown.ts`, `utils/refresh-cookie.ts`, `schemas/id.ts`, `schemas/pagination.ts`, and the auth schemas in `schemas/auth.ts`.
+Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `middlewares/error-handler.ts`, `utils/response.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/request-id.ts`, `utils/shutdown.ts`, `utils/readiness.ts`, `routes/docs.ts`, `schemas/api-docs.ts`, `schemas/auth-docs.ts`, `tests/integration/openapi.test.ts`, `tests/integration/ready.test.ts`, `utils/refresh-cookie.ts`, `schemas/id.ts`, `schemas/pagination.ts`, and the auth schemas in `schemas/auth.ts`.
 
 ```bash
-npm install @node-rs/argon2 jose express-rate-limit cookie-parser
+npm pkg set scarfSettings.enabled=false --json
+npm install @node-rs/argon2 jose express-rate-limit cookie-parser zod-openapi swagger-ui-express
+npm install -D @types/swagger-ui-express
 npm install -D @types/cookie-parser
 ```
 
@@ -150,6 +152,41 @@ export const orderModel = {
 `schemas/auth.ts` comes from `references/auth.md`.
 
 ```ts
+// src/schemas/openapi.ts
+import { z } from "zod";
+import { createDocument } from "zod-openapi";
+import { json, pageMetaSchema, responds, securitySchemes, signedIn } from "./api-docs.js";
+import { authPaths } from "./auth-docs.js";
+import { createOrderSchema, orderSchema } from "./order.js";
+import { pageQuerySchema } from "./pagination.js";
+import { createUserSchema, userParamsSchema, userSchema } from "./user.js";
+
+/** The contract. It reuses the schemas that validate, so change a route and its entry together. */
+export const openApiDocument = createDocument({
+  openapi: "3.1.0",
+  info: { title: "API", version: "1.0.0" },
+  components: { securitySchemes },
+  paths: {
+    ...authPaths,
+    "/api/v1/users": {
+      post: { security: signedIn, requestBody: json(createUserSchema), responses: responds(201, userSchema) },
+    },
+    "/api/v1/users/{id}": {
+      get: { security: signedIn, requestParams: { path: userParamsSchema }, responses: responds(200, userSchema) },
+    },
+    "/api/v1/orders": {
+      post: { security: signedIn, requestBody: json(createOrderSchema), responses: responds(201, orderSchema) },
+      get: {
+        security: signedIn,
+        requestParams: { query: pageQuerySchema },
+        responses: responds(200, z.array(orderSchema), pageMetaSchema),
+      },
+    },
+  },
+});
+```
+
+```ts
 // src/schemas/user.ts
 import { z } from "zod";
 import { idSchema } from "./id.js";
@@ -159,6 +196,8 @@ export const createUserSchema = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email()),
 });
 export const userParamsSchema = z.object({ id: idSchema });
+// Users who signed up themselves have no name yet.
+export const userSchema = z.object({ id: idSchema, name: z.string(), email: z.string() });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UserParams = z.infer<typeof userParamsSchema>;
@@ -169,6 +208,7 @@ export type UserParams = z.infer<typeof userParamsSchema>;
 import { z } from "zod";
 
 export const createOrderSchema = z.strictObject({ title: z.string().trim().min(1).max(200) });
+export const orderSchema = z.object({ id: z.string(), title: z.string() });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 ```

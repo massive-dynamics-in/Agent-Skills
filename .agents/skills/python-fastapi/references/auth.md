@@ -7,13 +7,42 @@ Use a maintained auth provider instead when the project allows it. If it does no
 - Refresh token: random, single use, only its hash is stored. Reusing one revokes every token from that login.
 - Mobile apps and servers get both tokens in the body, and send the refresh token back in the body.
 - A browser app sends `x-auth-transport: cookie`. The refresh token then travels only in an `HttpOnly`, `SameSite=Strict` cookie, and the access token stays in the app's memory. Never put either in `localStorage`.
-- Rate-limit `register` and `login` at the proxy or with a library such as `slowapi`. This example does not.
+- `register` and `login` each allow 10 attempts in 15 minutes per address, then answer 429 with `Retry-After`.
 
 ```bash
-uv add pyjwt argon2-cffi
+uv add pyjwt argon2-cffi limits
 ```
 
 The cookie is `SameSite=Strict`, so the web app and the API must be on the same site: one origin behind a proxy (the Vite dev proxy does this), or subdomains of one domain. It is `Secure`; if a browser drops it on plain `http://localhost` (Safari does), set `COOKIE_SECURE=false` in that `.env` only.
+
+```python
+# app/core/rate_limit.py
+import math
+import time
+
+from fastapi import HTTPException, Request, status
+from limits import RateLimitItemPerMinute
+from limits.aio.storage import MemoryStorage
+from limits.aio.strategies import MovingWindowRateLimiter
+
+
+class RateLimit:
+    """Dependency: this many attempts per client address and path in a window of minutes."""
+
+    def __init__(self, attempts: int, minutes: int) -> None:
+        self._limit = RateLimitItemPerMinute(attempts, minutes)
+        # One count per process. With several instances, use `limits.aio.storage.RedisStorage`.
+        self._limiter = MovingWindowRateLimiter(MemoryStorage())
+
+    async def __call__(self, request: Request) -> None:
+        key = (request.url.path, request.client.host if request.client else "unknown")
+        if await self._limiter.hit(self._limit, *key):
+            return
+        window = await self._limiter.get_window_stats(self._limit, *key)
+        retry_after = str(max(1, math.ceil(window.reset_time - time.time())))
+        headers = {"retry-after": retry_after}
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many requests", headers)
+```
 
 ```python
 # app/auth/schemas.py
@@ -199,9 +228,11 @@ from fastapi import APIRouter, Cookie, Depends, Header, Request, Response, statu
 from app.auth.schemas import LoginIn, RefreshIn, RegisterIn, TokenPair
 from app.auth.service import REFRESH_TTL, AuthService
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import RateLimit
 from app.core.responses import Success
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+sign_in_limit = RateLimit(attempts=10, minutes=15)
 COOKIE = "refresh_token"
 
 
@@ -258,12 +289,17 @@ Service = Annotated[AuthService, Depends(get_auth_service)]
 Tokens = Annotated[Transport, Depends()]
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED, response_model_exclude_none=True)
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    response_model_exclude_none=True,
+    dependencies=[Depends(sign_in_limit)],
+)
 async def register(data: RegisterIn, service: Service, tokens: Tokens) -> Success[TokenPair]:
     return tokens.send(await service.register(data.email, data.password.get_secret_value()))
 
 
-@router.post("/login", response_model_exclude_none=True)
+@router.post("/login", response_model_exclude_none=True, dependencies=[Depends(sign_in_limit)])
 async def login(data: LoginIn, service: Service, tokens: Tokens) -> Success[TokenPair]:
     return tokens.send(await service.login(data.email, data.password.get_secret_value()))
 
@@ -295,6 +331,8 @@ app.include_router(auth_router, prefix="/api/v1")
 
 Protect a router with `dependencies=[Depends(current_user_id)]`, and check ownership of the record in the service.
 
+The limit counts by client address. Behind a proxy, or a web server that calls the API for its users (Next.js), run uvicorn with `--forwarded-allow-ips` set to its address, or everyone shares one count.
+
 ## Tests
 
 ```python
@@ -304,7 +342,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.auth.router import router
+from app.auth.router import router, sign_in_limit
 from app.auth.service import AuthService, MemoryAuthStore
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
@@ -320,6 +358,7 @@ def build_app() -> FastAPI:
     app.state.auth_service = AuthService(MemoryAuthStore(), SECRET)
     app.include_router(router)
     app.dependency_overrides[get_settings] = lambda: Settings(jwt_secret=SECRET)
+    app.dependency_overrides[sign_in_limit] = lambda: None  # tested on its own below
 
     @app.get("/me")
     async def me(user_id: CurrentUserId) -> dict[str, str]:
@@ -400,4 +439,16 @@ async def test_browser_token_stays_in_a_cookie(
     forged = await client.post("/auth/refresh", headers=cookie)  # what another site can send
     assert forged.status_code == 401
     assert (await client.post("/auth/refresh", headers={**cookie, **browser})).status_code == 200
+
+
+async def test_sign_in_attempts_are_limited() -> None:
+    app = build_app()
+    del app.dependency_overrides[sign_in_limit]
+    # An address of its own, so no other test's attempts are counted here.
+    transport = ASGITransport(app=app, client=("203.0.113.9", 1234))
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        responses = [await ac.post("/auth/login", json=ACCOUNT) for _ in range(11)]
+
+    assert [response.status_code for response in responses] == [401] * 10 + [429]
+    assert int(responses[-1].headers["retry-after"]) > 0
 ```

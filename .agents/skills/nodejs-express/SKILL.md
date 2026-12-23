@@ -18,6 +18,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - One error handler, registered last. Async errors reach it automatically in Express 5.
 - `app.ts` builds the app; `server.ts` listens. Tests import `app.ts`.
 - Secure by default: `helmet`, CORS allowlist, body size limit, rate limit on auth routes.
+- `/health` says the process is up, `/ready` that its dependencies answer. The API is described at `/openapi.json` and `/docs`, outside production.
 - Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## Express 5 differences (do not write Express 4 code)
@@ -44,4 +45,4 @@ With `conventions.md`, its layout (`routes/` -> `controllers/` -> `methods/` -> 
 
 ## New endpoint checklist
 
-1. Zod schema, 2. service, 3. controller, 4. route with auth and validation, 5. mount the router, 6. tests for success and failure, 7. update API docs if the project has them.
+1. Zod schema, 2. service, 3. controller, 4. route with auth and validation, 5. mount the router, 6. tests for success and failure, 7. describe it in `schemas/openapi.ts`.

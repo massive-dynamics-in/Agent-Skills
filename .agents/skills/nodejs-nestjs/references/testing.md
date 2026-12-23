@@ -113,6 +113,15 @@ describe("orders (e2e)", () => {
     expect(res.body).toMatchObject({ success: false, error: { code: "BAD_REQUEST" } });
     expect(res.body.error.requestId).toBe(res.headers["x-request-id"]);
   });
+
+  it("documents its routes and reports readiness", async () => {
+    const res = await server().get("/openapi.json").expect(200);
+    const { paths } = res.body as { paths: Record<string, unknown> };
+
+    expect(Object.keys(paths)).toEqual(expect.arrayContaining(["/api/v1/orders/{id}", "/health", "/ready"]));
+    await server().get("/docs").expect(200);
+    await server().get("/ready").expect(200);
+  });
 });
 ```
 

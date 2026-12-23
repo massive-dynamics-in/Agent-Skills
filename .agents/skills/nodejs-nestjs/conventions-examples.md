@@ -56,10 +56,13 @@ export class OrdersMethods {
 ```ts
 // src/orders/orders.controller.ts
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { z } from "zod";
+import { ApiSuccess } from "../common/api-docs.js";
 import { CurrentUserId } from "../common/current-user.decorator.js";
 import { idSchema } from "../common/id.js";
-import { type PageQuery, pageQuerySchema } from "../common/pagination.js";
+import { type PageQuery, pageMetaSchema, pageQuerySchema } from "../common/pagination.js";
 import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.dto.js";
+import { orderSchema } from "./dto/order.dto.js";
 import { OrdersMethods } from "./orders.methods.js";
 
 @Controller("orders")
@@ -67,16 +70,19 @@ export class OrdersController {
   constructor(private readonly orders: OrdersMethods) {}
 
   @Post()
+  @ApiSuccess(201, orderSchema)
   create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto, @CurrentUserId() userId: string) {
     return this.orders.create(dto, userId);
   }
 
   @Get()
+  @ApiSuccess(200, z.array(orderSchema), pageMetaSchema)
   findAll(@Query({ schema: pageQuerySchema }) query: PageQuery, @CurrentUserId() userId: string) {
     return this.orders.findAll(query, userId);
   }
 
   @Get(":id")
+  @ApiSuccess(200, orderSchema)
   findOne(@Param("id", { schema: idSchema }) id: string, @CurrentUserId() userId: string) {
     return this.orders.findOne(id, userId);
   }

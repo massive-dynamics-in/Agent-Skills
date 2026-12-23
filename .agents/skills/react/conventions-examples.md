@@ -209,6 +209,7 @@ export function OrderList({ orders, onSelect }: OrderListProps) {
 
 ```tsx
 // src/main.tsx
+import "./lib/zod"; // first: it must run before any module creates a schema
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

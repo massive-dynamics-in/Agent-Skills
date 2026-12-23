@@ -47,7 +47,7 @@ Read `references/project-structure.md` before creating a file, and keep the proj
 | State, navigation, storage, performance, accessibility, security | `references/best-practices.md` |
 | Sign-in, token renewal, protected screens | `references/auth.md` |
 | Android and iOS setup, permissions, native code | `references/platforms.md` |
-| Unit, widget, golden and integration tests | `references/testing.md` |
+| Unit, widget, golden, accessibility and integration tests | `references/testing.md` |
 | Signing, builds, stores, CI | `references/release.md` |
 | Pre-commit hook | `references/git-hooks.md` |
 

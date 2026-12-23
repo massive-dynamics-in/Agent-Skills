@@ -123,4 +123,4 @@ describe("RatesService", () => {
 
 ## Operations
 
-Shutdown hooks and `/health` are set up already. For readiness checks use `@nestjs/terminus`, structured logs with a request id, OpenAPI with `@nestjs/swagger`, queues with `@nestjs/bullmq`.
+Shutdown hooks, `/health`, `/ready` and the OpenAPI document are set up in `references/project-structure.md`; give `/ready` an indicator for each dependency. Also add structured logs with a request id, and use `@nestjs/bullmq` for queues.

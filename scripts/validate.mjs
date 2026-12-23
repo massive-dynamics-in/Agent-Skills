@@ -34,7 +34,7 @@ const LAYOUTS = {
     references: /^src\/(components\/(ui|common)\/|features\/[\w-]+\/((components|hooks)\/|(api|schema)\.ts$)|(hooks|lib|stores|i18n|test|types|pages)\/)/,
     conventions: /^src\/(main\.tsx$|services\/(http|[\w-]+\.(service|schema))(\.test)?\.ts$|features\/[\w-]+\/((components|hooks)\/[a-z0-9-]+\.tsx?$|schema\.ts$))/,
   },
-  "react-nextjs": { references: /^(src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib)\/)|public\/sw\.js$)/ },
+  "react-nextjs": { references: /^(src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib|test)\/)|public\/sw\.js$)/ },
   "react-vite": { references: /^src\/((main|router)\.tsx$|vite-env\.d\.ts$|(layouts|pages|lib|i18n)\/)/ },
 };
 

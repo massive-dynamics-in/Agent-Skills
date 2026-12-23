@@ -14,7 +14,7 @@ Vitest does not render async Server Components; cover them end to end.
 
 ```bash
 npm install -D @types/node@24
-npm install -D vitest @vitejs/plugin-react jsdom @testing-library/react @testing-library/dom
+npm install -D vitest @vitejs/plugin-react jsdom @testing-library/react @testing-library/dom axe-core
 npm install server-only              # imported by server modules, resolved by Vitest
 npm install -D @playwright/test && npx playwright install
 ```
@@ -65,12 +65,13 @@ import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import messages from "@/i18n/locales/en.json";
+import { violations } from "@/test/axe";
 import { RenameForm } from "./RenameForm";
 
 vi.mock("../actions", () => ({ renameOrder: vi.fn() }));
 
 describe("RenameForm", () => {
-  it("renders translated labels", () => {
+  it("renders accessible, translated labels", async () => {
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
         <RenameForm id="1" />
@@ -78,9 +79,28 @@ describe("RenameForm", () => {
     );
 
     expect(screen.getByRole("button", { name: messages.save })).toBeTruthy();
+    expect(await violations()).toEqual([]);
   });
 });
 ```
+
+## Accessibility
+
+```ts
+// src/test/axe.ts
+import axe from "axe-core";
+
+/** The accessibility rules the rendered page breaks, one line each. */
+export async function violations() {
+  const results = await axe.run(document.body, {
+    // jsdom draws nothing, so end-to-end tests check contrast. A component alone has no page landmarks.
+    rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  });
+  return results.violations.map((rule) => `${rule.id}: ${rule.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+}
+```
+
+Assert it in the tests of forms and other interactive components, with errors showing. Automated checks find only some problems: still try the keyboard and a screen reader.
 
 ## Error screen
 

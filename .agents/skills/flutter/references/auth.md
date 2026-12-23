@@ -630,6 +630,8 @@ import 'package:my_app/features/auth/data/auth_repository.dart';
 import 'package:my_app/features/auth/presentation/login_screen.dart';
 import 'package:my_app/l10n/app_localizations.dart';
 
+import '../../accessibility.dart';
+
 class FakeAuthRepository implements AuthRepository {
   final attempts = <String>[];
 
@@ -676,6 +678,7 @@ void main() {
 
     expect(repository.attempts, ['ada@example.com']);
     expect(find.text(l10n.wrongCredentials), findsOneWidget);
+    await expectAccessible(tester); // `references/testing.md`
   });
 }
 ```

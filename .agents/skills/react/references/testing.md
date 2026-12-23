@@ -1,7 +1,7 @@
 # Testing React (Vitest + Testing Library)
 
 ```bash
-npm install -D vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event @testing-library/jest-dom msw
+npm install -D vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event @testing-library/jest-dom msw axe-core
 ```
 
 ```ts
@@ -24,6 +24,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import i18n from "@/i18n";
+import { violations } from "@/test/axe";
 import { OrderForm } from "./OrderForm";
 
 describe("OrderForm", () => {
@@ -47,9 +48,28 @@ describe("OrderForm", () => {
 
     expect(await screen.findByText(i18n.t("title_required"))).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+    expect(await violations()).toEqual([]); // with the error showing
   });
 });
 ```
+
+## Accessibility
+
+```ts
+// src/test/axe.ts
+import axe from "axe-core";
+
+/** The accessibility rules the rendered page breaks, one line each. */
+export async function violations() {
+  const results = await axe.run(document.body, {
+    // jsdom draws nothing, so end-to-end tests check contrast. A component alone has no page landmarks.
+    rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  });
+  return results.violations.map((rule) => `${rule.id}: ${rule.nodes.map((node) => node.target.join(" ")).join(", ")}`);
+}
+```
+
+Assert `expect(await violations()).toEqual([])` in the tests of forms, dialogs and other interactive components, in the state that is hardest to get right (errors showing, dialog open). Automated checks find only some problems: still try the keyboard and a screen reader.
 
 ## Rules
 

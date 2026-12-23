@@ -18,6 +18,9 @@ src/
 ```bash
 npm install express helmet cors express-rate-limit pino-http zod pino jose
 npm install -D @types/express @types/cors supertest @types/supertest
+npm pkg set scarfSettings.enabled=false --json   # no install analytics from swagger-ui
+npm install zod-openapi swagger-ui-express
+npm install -D @types/swagger-ui-express
 ```
 
 Routes need a signed-in user unless they are deliberately public. Add `JWT_SECRET: z.string().min(32),` to the schema in `config/env.ts`, a placeholder to `.env.example`, and a test value to `env` in `vitest.config.ts`.
@@ -49,6 +52,35 @@ export const idSchema = z.uuid();
 ```
 
 ```ts
+// src/utils/readiness.ts
+import { setTimeout as sleep } from "node:timers/promises";
+import { logger } from "./logger.js";
+
+/** What `/ready` asks. Add one where a connection is opened: `.set("database", () => pool.query("select 1"))`. */
+export const readinessChecks = new Map<string, () => Promise<unknown>>();
+
+/** Names of the dependencies that cannot be reached. */
+export async function failedChecks(limitMs = 2000): Promise<string[]> {
+  const tooSlow = async () => {
+    await sleep(limitMs, undefined, { ref: false });
+    throw new Error("timed out");
+  };
+  const results = await Promise.all(
+    [...readinessChecks].map(async ([name, check]) => {
+      try {
+        await Promise.race([check(), tooSlow()]);
+        return [];
+      } catch (err) {
+        logger.warn({ err, check: name }, "readiness check failed");
+        return [name];
+      }
+    }),
+  );
+  return results.flat();
+}
+```
+
+```ts
 // src/schemas/orders.ts
 import { z } from "zod";
 import { idSchema } from "./id.js";
@@ -56,10 +88,10 @@ import { idSchema } from "./id.js";
 export const createOrderSchema = z.strictObject({ title: z.string().trim().min(1).max(200) });
 export const orderParamsSchema = z.object({ id: idSchema });
 
+export const orderSchema = createOrderSchema.extend({ id: idSchema });
+
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
-export interface Order extends CreateOrderInput {
-  id: string;
-}
+export type Order = z.infer<typeof orderSchema>;
 ```
 
 ```ts
@@ -222,13 +254,18 @@ export type PageQuery = z.infer<typeof pageQuerySchema>;
 ```
 
 ```ts
+// src/schemas/products.ts
+import { z } from "zod";
+
+export const productSchema = z.object({ id: z.string(), name: z.string() });
+
+export type Product = z.infer<typeof productSchema>;
+```
+
+```ts
 // src/services/products.ts
 import type { PageQuery } from "../schemas/pagination.js";
-
-export interface Product {
-  id: string;
-  name: string;
-}
+import type { Product } from "../schemas/products.js";
 
 // Replace with your data access layer. Let the database sort by a unique key, skip and limit.
 const products: Product[] = [
@@ -272,6 +309,82 @@ productsRouter.get("/", validate("query", pageQuerySchema), products.list);
 ## App and server
 
 ```ts
+// src/schemas/api-docs.ts
+import { z } from "zod";
+
+const errorSchema = z
+  .object({
+    success: z.literal(false),
+    error: z.object({
+      code: z.string(),
+      message: z.string(),
+      details: z.array(z.object({ field: z.string(), message: z.string() })),
+      requestId: z.string(),
+    }),
+  })
+  .meta({ id: "Error" });
+
+export const json = (schema: z.ZodType) => ({ content: { "application/json": { schema } } });
+
+/** A route's success response in the shared envelope, plus the error shape. */
+export function responds(status: 200 | 201 | 204, data?: z.ZodType, meta: z.ZodType = z.object({})) {
+  const body = data ? json(z.object({ success: z.literal(true), data, meta })) : {};
+  return {
+    [status]: { description: "Success", ...body },
+    default: { description: "Error", ...json(errorSchema) },
+  };
+}
+
+export const signedIn = [{ bearer: [] }];
+export const securitySchemes = { bearer: { type: "http", scheme: "bearer", bearerFormat: "JWT" } } as const;
+export const pageMetaSchema = z.object({ page: z.number().int(), limit: z.number().int(), total: z.number().int() });
+```
+
+```ts
+// src/schemas/openapi.ts
+import { z } from "zod";
+import { createDocument } from "zod-openapi";
+import { json, pageMetaSchema, responds, securitySchemes, signedIn } from "./api-docs.js";
+import { createOrderSchema, orderParamsSchema, orderSchema } from "./orders.js";
+import { pageQuerySchema } from "./pagination.js";
+import { productSchema } from "./products.js";
+
+/** The contract. It reuses the schemas that validate, so change a route and its entry together. */
+export const openApiDocument = createDocument({
+  openapi: "3.1.0",
+  info: { title: "API", version: "1.0.0" },
+  components: { securitySchemes },
+  paths: {
+    "/api/v1/products": {
+      get: {
+        requestParams: { query: pageQuerySchema },
+        responses: responds(200, z.array(productSchema), pageMetaSchema),
+      },
+    },
+    "/api/v1/orders": {
+      post: { security: signedIn, requestBody: json(createOrderSchema), responses: responds(201, orderSchema) },
+    },
+    "/api/v1/orders/{id}": {
+      get: { security: signedIn, requestParams: { path: orderParamsSchema }, responses: responds(200, orderSchema) },
+    },
+  },
+});
+```
+
+```ts
+// src/routes/docs.ts
+import { Router } from "express";
+import swaggerUi from "swagger-ui-express";
+import { openApiDocument } from "../schemas/openapi.js";
+
+export const docsRouter = Router();
+docsRouter.get("/openapi.json", (_req, res) => {
+  res.json(openApiDocument);
+});
+docsRouter.use("/docs", swaggerUi.serve, swaggerUi.setup(openApiDocument));
+```
+
+```ts
 // src/app.ts
 import cors from "cors";
 import express from "express";
@@ -279,8 +392,10 @@ import helmet from "helmet";
 import { pinoHttp } from "pino-http";
 import { env } from "./config/env.js";
 import { errorHandler, unknownRoute } from "./middlewares/error-handler.js";
+import { docsRouter } from "./routes/docs.js";
 import { apiRouter } from "./routes/index.js";
 import { logger } from "./utils/logger.js";
+import { failedChecks } from "./utils/readiness.js";
 import { requestId } from "./utils/request-id.js";
 
 export const app = express();
@@ -294,6 +409,12 @@ app.use(express.json({ limit: "100kb" }));
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
+app.get("/ready", async (_req, res) => {
+  const failed = await failedChecks();
+  res.status(failed.length ? 503 : 200).json({ status: failed.length ? "unavailable" : "ok", failed });
+});
+// The API documentation is for people building against it, not for the public internet.
+if (env.NODE_ENV !== "production") app.use(docsRouter);
 app.use("/api/v1", apiRouter);
 
 app.use(unknownRoute);

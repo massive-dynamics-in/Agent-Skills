@@ -103,3 +103,58 @@ describe("GET /api/v1/products", () => {
 - a dependency failure returns 500 without leaking details
 
 For database-backed routes, use a dedicated test database and clean up only what the tests own.
+
+## Documentation and readiness
+
+```ts
+// tests/integration/openapi.test.ts
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import { app } from "../../src/app.js";
+import { openApiDocument } from "../../src/schemas/openapi.js";
+
+describe("API documentation", () => {
+  it("is served with its viewer", async () => {
+    const res = await request(app).get("/openapi.json").expect(200);
+
+    expect(res.body).toMatchObject({ openapi: "3.1.0" });
+    await request(app).get("/docs/").expect(200);
+  });
+
+  it("lists only routes that exist", async () => {
+    for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
+      for (const method of Object.keys(item) as ("get" | "post" | "put" | "patch" | "delete")[]) {
+        const res = await request(app)[method](path.replace(/\{\w+\}/g, randomUUID()));
+        const { error } = res.body as { error?: { message: string } };
+
+        expect.soft(error?.message, `${method} ${path}`).not.toBe("Route not found");
+      }
+    }
+  });
+});
+```
+
+```ts
+// tests/integration/ready.test.ts
+import request from "supertest";
+import { afterEach, describe, it } from "vitest";
+import { app } from "../../src/app.js";
+import { readinessChecks } from "../../src/utils/readiness.js";
+
+describe("GET /ready", () => {
+  afterEach(() => readinessChecks.clear());
+
+  it("is ready when every dependency answers", async () => {
+    readinessChecks.set("database", async () => {});
+
+    await request(app).get("/ready").expect(200, { status: "ok", failed: [] });
+  });
+
+  it("names what cannot be reached", async () => {
+    readinessChecks.set("database", () => Promise.reject(new Error("no route")));
+
+    await request(app).get("/ready").expect(503, { status: "unavailable", failed: ["database"] });
+  });
+});
+```

@@ -3,7 +3,8 @@
 ```bash
 npx @nestjs/cli@latest new my-api
 cd my-api
-npm install zod jose @nestjs/config helmet cookie-parser
+npm pkg set scarfSettings.enabled=false --json   # no install analytics from swagger-ui
+npm install zod jose @nestjs/config helmet cookie-parser @nestjs/swagger @nestjs/terminus
 npm install -D @types/cookie-parser
 npm pkg set scripts.typecheck="tsc --noEmit -p tsconfig.json"
 echo 24 > .nvmrc
@@ -48,9 +49,9 @@ Add to `.oxlintrc.json`, keeping what is there, so business logic cannot depend 
 src/
 ├── main.ts
 ├── app.module.ts
-├── common/            # app setup, envelope, error filter, validation pipe, auth guard
+├── common/            # app setup, API docs, envelope, error filter, validation pipe, auth guard
 ├── config/            # env schema
-├── health/            # public health check
+├── health/            # public /health and /ready
 └── orders/
     ├── orders.module.ts
     ├── orders.controller.ts
@@ -86,17 +87,20 @@ export const envSchema = z.object({
 
 ```ts
 // src/common/configure-app.ts
-import { type INestApplication, RequestMethod } from "@nestjs/common";
+import type { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
+import { setupDocs } from "./api-docs.js";
 
 /** Everything set on the app itself. `main.ts` and the e2e tests both call it. */
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
-  app.setGlobalPrefix("api/v1", { exclude: [{ path: "health", method: RequestMethod.GET }] });
+  app.setGlobalPrefix("api/v1", { exclude: ["health", "ready"] });
   app.use(helmet(), cookieParser());
   app.enableCors({ origin: config.getOrThrow<string[]>("CORS_ORIGINS"), credentials: true });
+  // The API documentation is for people building against it, not for the public internet.
+  if (config.get("NODE_ENV") !== "production") setupDocs(app);
 }
 ```
 
@@ -113,15 +117,59 @@ The request body limit is 100 kB by default. Behind a proxy, set `trust proxy` t
 ```ts
 // src/health/health.controller.ts
 import { Controller, Get } from "@nestjs/common";
+import { HealthCheck, HealthCheckService } from "@nestjs/terminus";
 import { Public } from "../common/public.decorator.js";
 
 @Public()
-@Controller("health")
+@Controller()
 export class HealthController {
-  @Get()
+  constructor(private readonly health: HealthCheckService) {}
+
+  /** The process is up. */
+  @Get("health")
   check() {
     return { status: "ok" };
   }
+
+  /** Ready for traffic: give one indicator per dependency, such as `() => this.database.pingCheck("database")`. */
+  @Get("ready")
+  @HealthCheck({ swaggerDocumentation: false }) // the envelope filter writes the 503, not Terminus
+  ready() {
+    return this.health.check([]);
+  }
+}
+```
+
+## API documentation
+
+`/openapi.json` and `/docs` come from the controllers. Request shapes are read from the `schema` of `@Body`, `@Query` and `@Param`; declare each response with `@ApiSuccess`.
+
+```ts
+// src/common/api-docs.ts
+import type { INestApplication } from "@nestjs/common";
+import { ApiResponse, DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { z } from "zod";
+
+const errorSchema = z.object({
+  success: z.literal(false),
+  error: z.object({ code: z.string(), message: z.string(), details: z.array(z.unknown()), requestId: z.string() }),
+});
+
+/** A success response in the shared envelope. */
+export const ApiSuccess = (status: number, data: z.ZodType, meta: z.ZodType = z.object({})) =>
+  ApiResponse({ status, standardSchema: z.object({ success: z.literal(true), data, meta }) });
+
+export function setupDocs(app: INestApplication): void {
+  const config = new DocumentBuilder()
+    .setTitle("API")
+    .setVersion("1.0.0")
+    .addBearerAuth()
+    .addSecurityRequirements("bearer")
+    .addGlobalResponse({ status: "default", description: "Error", standardSchema: errorSchema })
+    .build();
+  SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, config), {
+    jsonDocumentUrl: "openapi.json",
+  });
 }
 ```
 
@@ -138,6 +186,7 @@ export const pageQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+export const pageMetaSchema = z.object({ page: z.number().int(), limit: z.number().int(), total: z.number().int() });
 
 /** Return this from a list handler. The envelope interceptor fills `meta` from it. */
 export class Paginated<T> {
@@ -257,10 +306,12 @@ A global guard, so every route needs a token unless marked `@Public()`, as the h
 
 ```ts
 // src/common/public.decorator.ts
-import { SetMetadata } from "@nestjs/common";
+import { applyDecorators, SetMetadata } from "@nestjs/common";
+import { ApiSecurity } from "@nestjs/swagger";
 
 export const IS_PUBLIC = "isPublic";
-export const Public = () => SetMetadata(IS_PUBLIC, true);
+/** Skips the guard, and says so in the API documentation. */
+export const Public = () => applyDecorators(SetMetadata(IS_PUBLIC, true), ApiSecurity({}));
 ```
 
 ```ts
@@ -349,6 +400,15 @@ export type CreateOrderDto = z.infer<typeof createOrderSchema>;
 ```
 
 ```ts
+// src/orders/dto/order.dto.ts
+import { z } from "zod";
+import { idSchema } from "../../common/id.js";
+
+/** What the API returns, for its documentation. */
+export const orderSchema = z.object({ id: idSchema, productId: idSchema, quantity: z.number().int() });
+```
+
+```ts
 // src/orders/orders.service.ts
 import { randomUUID } from "node:crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
@@ -393,10 +453,13 @@ export class OrdersService {
 ```ts
 // src/orders/orders.controller.ts
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { z } from "zod";
+import { ApiSuccess } from "../common/api-docs.js";
 import { CurrentUserId } from "../common/current-user.decorator.js";
 import { idSchema } from "../common/id.js";
-import { type PageQuery, pageQuerySchema } from "../common/pagination.js";
+import { type PageQuery, pageMetaSchema, pageQuerySchema } from "../common/pagination.js";
 import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.dto.js";
+import { orderSchema } from "./dto/order.dto.js";
 import { OrdersService } from "./orders.service.js";
 
 @Controller("orders")
@@ -404,16 +467,19 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Post()
+  @ApiSuccess(201, orderSchema)
   create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto, @CurrentUserId() userId: string) {
     return this.orders.create(dto, userId);
   }
 
   @Get()
+  @ApiSuccess(200, z.array(orderSchema), pageMetaSchema)
   findAll(@Query({ schema: pageQuerySchema }) query: PageQuery, @CurrentUserId() userId: string) {
     return this.orders.findAll(query, userId);
   }
 
   @Get(":id")
+  @ApiSuccess(200, orderSchema)
   findOne(@Param("id", { schema: idSchema }) id: string, @CurrentUserId() userId: string) {
     return this.orders.findOne(id, userId);
   }
@@ -440,6 +506,7 @@ The `schema` option does nothing without the pipe. Add the `imports` and `provid
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
+import { TerminusModule } from "@nestjs/terminus";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { EnvelopeInterceptor } from "./common/envelope.interceptor.js";
 import { JwtAuthGuard, jwtSecretProvider } from "./common/jwt-auth.guard.js";
@@ -449,7 +516,11 @@ import { HealthController } from "./health/health.controller.js";
 import { OrdersModule } from "./orders/orders.module.js";
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }), OrdersModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }),
+    TerminusModule,
+    OrdersModule,
+  ],
   controllers: [HealthController],
   providers: [
     jwtSecretProvider,
