@@ -147,10 +147,13 @@ Set the app's real name and colours in the manifest, and add to the `<head>` of 
 ```tsx
 // src/router.tsx
 import { createBrowserRouter } from "react-router";
+import { ErrorPage } from "./pages/ErrorPage";
 
 export const router = createBrowserRouter([
   {
     path: "/",
+    // Replaces the router's own English error screen, including when a lazy chunk fails to load.
+    ErrorBoundary: ErrorPage,
     lazy: async () => ({ Component: (await import("./layouts/AppLayout")).AppLayout }),
     children: [
       { index: true, lazy: async () => ({ Component: (await import("./pages/HomePage")).HomePage }) },
@@ -158,6 +161,23 @@ export const router = createBrowserRouter([
     ],
   },
 ]);
+```
+
+```tsx
+// src/pages/ErrorPage.tsx
+import { useTranslation } from "react-i18next";
+
+export function ErrorPage() {
+  const { t } = useTranslation();
+  return (
+    <main role="alert">
+      <h1>{t("something_went_wrong")}</h1>
+      <button type="button" onClick={() => window.location.reload()}>
+        {t("try_again")}
+      </button>
+    </main>
+  );
+}
 ```
 
 ```tsx

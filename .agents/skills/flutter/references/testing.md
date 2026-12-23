@@ -14,6 +14,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:my_app/core/network/paged.dart';
 import 'package:my_app/features/orders/data/api_orders_repository.dart';
 import 'package:my_app/features/orders/data/order.dart';
 import 'package:my_app/features/orders/data/orders_repository.dart';
@@ -24,8 +25,13 @@ class MockOrdersRepository extends Mock implements OrdersRepository {}
 void main() {
   test('loads orders from the repository', () async {
     final repository = MockOrdersRepository();
-    when(repository.fetchOrders)
-        .thenAnswer((_) async => const [Order(id: '1', title: 'Desk')]);
+    when(repository.fetchOrders).thenAnswer(
+      (_) async => const Paged(
+        items: [Order(id: '1', title: 'Desk')],
+        page: 1,
+        total: 1,
+      ),
+    );
     final container = ProviderContainer.test(
       overrides: [ordersRepositoryProvider.overrideWithValue(repository)],
     );
@@ -33,7 +39,7 @@ void main() {
 
     final orders = await container.read(ordersViewModelProvider.future);
 
-    expect(orders.single.title, 'Desk');
+    expect(orders.orders.single.title, 'Desk');
     verify(repository.fetchOrders).called(1);
   });
 }
@@ -47,6 +53,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:my_app/core/errors/app_exception.dart';
+import 'package:my_app/core/network/paged.dart';
 import 'package:my_app/features/orders/data/api_orders_repository.dart';
 import 'package:my_app/features/orders/data/order.dart';
 import 'package:my_app/features/orders/data/orders_repository.dart';
@@ -54,15 +61,18 @@ import 'package:my_app/features/orders/presentation/orders_screen.dart';
 import 'package:my_app/l10n/app_localizations.dart';
 
 class FakeOrdersRepository implements OrdersRepository {
-  FakeOrdersRepository({this.orders = const [], this.error});
+  FakeOrdersRepository({this.pages = const [[]], this.error, this.failingPage});
 
-  final List<Order> orders;
+  final List<List<Order>> pages;
   final Exception? error;
+  int? failingPage;
 
   @override
-  Future<List<Order>> fetchOrders() async {
+  Future<Paged<Order>> fetchOrders({int page = 1}) async {
     if (error case final error?) throw error;
-    return orders;
+    if (page == failingPage) throw const AppException(AppErrorKind.offline);
+    final total = pages.expand((orders) => orders).length;
+    return Paged(items: pages[page - 1], page: page, total: total);
   }
 }
 
@@ -82,12 +92,38 @@ Widget app(OrdersRepository repository) => ProviderScope(
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
 
-  testWidgets('lists orders', (tester) async {
-    const orders = [Order(id: '1', title: 'Desk')];
-    await tester.pumpWidget(app(FakeOrdersRepository(orders: orders)));
+  const pages = [
+    [Order(id: '1', title: 'Desk')],
+    [Order(id: '2', title: 'Chair')],
+  ];
+
+  testWidgets('loads the next page on request', (tester) async {
+    await tester.pumpWidget(app(FakeOrdersRepository(pages: pages)));
+    await tester.pumpAndSettle();
+    expect(find.text('Desk'), findsOneWidget);
+    expect(find.text('Chair'), findsNothing);
+
+    await tester.tap(find.text(l10n.loadMore));
     await tester.pumpAndSettle();
 
     expect(find.text('Desk'), findsOneWidget);
+    expect(find.text('Chair'), findsOneWidget);
+    expect(find.text(l10n.loadMore), findsNothing);
+  });
+
+  testWidgets('keeps the list when the next page fails', (tester) async {
+    final repository = FakeOrdersRepository(pages: pages, failingPage: 2);
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(l10n.loadMore));
+    await tester.pumpAndSettle();
+    expect(find.text('Desk'), findsOneWidget);
+
+    repository.failingPage = null;
+    await tester.tap(find.text(l10n.tryAgain));
+    await tester.pumpAndSettle();
+    expect(find.text('Chair'), findsOneWidget);
   });
 
   testWidgets('shows the empty state', (tester) async {

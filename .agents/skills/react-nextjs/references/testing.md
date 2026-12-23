@@ -82,19 +82,55 @@ describe("RenameForm", () => {
 });
 ```
 
+## Error screen
+
+```tsx
+// src/app/[locale]/error.test.tsx
+import { fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import messages from "@/i18n/locales/en.json";
+import ErrorPage from "./error";
+
+describe("ErrorPage", () => {
+  it("shows a translated message and retries", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const retry = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ErrorPage error={new Error("boom")} retry={retry} />
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: messages.try_again }));
+
+    expect(screen.getByRole("heading", { name: messages.something_went_wrong })).toBeTruthy();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
+```
+
 ## Playwright
 
 ```ts
 // playwright.config.ts
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  use: { baseURL: "http://localhost:3000" },
+  forbidOnly: !!process.env.CI,
+  // A trace is recorded on the first retry, so CI needs retries.
+  retries: process.env.CI ? 2 : 0,
+  use: { baseURL: "http://localhost:3000", trace: "on-first-retry" },
   webServer: {
     command: "npm run build && npm run start",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
   },
+  projects: [
+    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "tablet", use: { ...devices["iPad (gen 7)"] } },
+    { name: "mobile", use: { ...devices["Pixel 7"] } },
+  ],
 });
 ```

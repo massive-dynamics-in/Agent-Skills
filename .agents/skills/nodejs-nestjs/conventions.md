@@ -8,9 +8,9 @@ Code for this layout is in `conventions-examples.md`. Use it instead of the exam
 
 ```
 src/
-├── common/              guard, error filter, envelope, validation pipe, pagination
+├── common/              app setup, guard, error filter, envelope, validation pipe, pagination
 ├── config/
-├── configure-app.ts     global prefix and interceptor, shared with e2e tests
+├── health/
 └── orders/
     ├── orders.module.ts
     ├── orders.controller.ts   request and response handling
@@ -35,21 +35,11 @@ src/
 - Success: `{ "success": true, "data": {}, "meta": {} }`. List handlers take `page`/`limit` (default 20, maximum 100) and return `Paginated`, which fills `meta`.
 - Error: `{ "success": false, "error": { "code": "", "message": "", "details": [], "requestId": "" } }`.
 
-The envelope, error filter and pagination come from `common/` as in `references/project-structure.md`. Add the prefix:
-
-```ts
-// src/configure-app.ts
-import type { INestApplication } from "@nestjs/common";
-
-/** Call from main.ts and from e2e tests. */
-export function configureApp(app: INestApplication): void {
-  app.setGlobalPrefix("api/v1");
-}
-```
+The prefix, envelope, error filter and pagination come from `common/` as in `references/project-structure.md`.
 
 ## Auth
 
-- JWT bearer tokens on every protected route through a global guard: short-lived access token, rotated refresh token.
+- JWT bearer tokens on every protected route through a global guard: short-lived access token, rotated refresh token. Code: `references/auth.md`, with `auth.methods.ts` (class `AuthMethods`) in place of `auth.service.ts`.
 
 ## Working style
 

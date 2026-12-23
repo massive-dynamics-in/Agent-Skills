@@ -13,6 +13,8 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 
 - Flow: `route -> middleware -> controller -> service -> data access`. Controllers stay thin; services never see `req` or `res`.
 - Validate `params`, `query` and `body` before the controller runs.
+- Every route authenticates unless it is deliberately public, and queries for a user's records include the owner.
+- One request id per request, in the logs, the error body and the `x-request-id` header.
 - One error handler, registered last. Async errors reach it automatically in Express 5.
 - `app.ts` builds the app; `server.ts` listens. Tests import `app.ts`.
 - Secure by default: `helmet`, CORS allowlist, body size limit, rate limit on auth routes.

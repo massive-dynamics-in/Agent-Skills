@@ -39,7 +39,7 @@ export class ApiError extends Error {
   }
 }
 
-/** The one HTTP client. Add an auth token here with a request interceptor. */
+/** The one HTTP client. `references/auth.md` adds sign-in to it. */
 export const http = axios.create({ baseURL: env.apiUrl, timeout: 10_000 });
 
 // Every failure reaches the caller as an ApiError; a cancelled request stays cancelled.
@@ -86,6 +86,29 @@ export const listOrders = (page: number, signal: AbortSignal) =>
 export const createOrder = (input: { title: string }) =>
   api<Order>("/orders", { method: "POST", data: input });
 ```
+
+```ts
+// src/services/auth.service.ts
+import { api, http } from "./http";
+import { setAccessToken } from "./session";
+
+export async function signIn(values: { email: string; password: string }) {
+  const session = await api<{ accessToken: string }>("/auth/login", { method: "POST", data: values });
+  setAccessToken(session.accessToken);
+}
+
+export async function signOut() {
+  // Fails offline. The cookie is then still there, so the user is still signed in.
+  await http.post("/auth/logout");
+  setAccessToken(null);
+}
+```
+
+For sign-in, follow `references/auth.md` with these changes:
+
+- `lib/session.ts` and its test go in `services/`, and import from `./http`.
+- `auth.service.ts` above replaces `features/auth/api.ts`; import `signIn` and `signOut` from `@/services/auth.service`.
+- Import the session from `@/services/session` and `ApiError` from `@/services/http`, in the router too.
 
 ```ts
 // src/services/http.test.ts

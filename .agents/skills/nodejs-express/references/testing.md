@@ -3,47 +3,65 @@
 Supertest drives `app` directly; no port is opened. See the `nodejs` skill for Vitest config.
 
 ```ts
-// tests/integration/users.test.ts
+// tests/integration/orders.test.ts
+import { randomUUID } from "node:crypto";
+import { SignJWT } from "jose";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { app } from "../../src/app.js";
+import { env } from "../../src/config/env.js";
 
-const valid = { name: "Ada", email: "ada@example.com" };
+const secret = new TextEncoder().encode(env.JWT_SECRET);
+const tokenFor = (userId: string) =>
+  new SignJWT().setProtectedHeader({ alg: "HS256" }).setSubject(userId).setExpirationTime("5m").sign(secret);
+const bearer = { type: "bearer" } as const;
+const valid = { title: "Desk" };
 
-describe("POST /api/v1/users", () => {
-  it("creates a user and returns it", async () => {
-    const res = await request(app).post("/api/v1/users").send(valid).expect(201);
+async function createOrder(token: string) {
+  const res = await request(app).post("/api/v1/orders").auth(token, bearer).send(valid).expect(201);
+  expect(res.body).toMatchObject({ success: true, data: valid, meta: {} });
+  return (res.body.data as { id: string }).id;
+}
 
-    expect(res.body).toMatchObject({ success: true, data: valid, meta: {} });
-    await request(app).get(`/api/v1/users/${res.body.data.id}`).expect(200);
+describe("orders", () => {
+  it("requires a token", async () => {
+    await request(app).post("/api/v1/orders").send(valid).expect(401);
   });
 
-  it("rejects a duplicate email with 409", async () => {
-    const user = { ...valid, email: "dup@example.com" };
-    await request(app).post("/api/v1/users").send(user).expect(201);
-    const res = await request(app).post("/api/v1/users").send(user).expect(409);
+  it("returns an order to its owner only", async () => {
+    const [owner, other] = [await tokenFor(randomUUID()), await tokenFor(randomUUID())];
+    const id = await createOrder(owner);
 
-    expect(res.body.error.code).toBe("CONFLICT");
+    await request(app).get(`/api/v1/orders/${id}`).auth(owner, bearer).expect(200);
+    await request(app).get(`/api/v1/orders/${id}`).auth(other, bearer).expect(404);
   });
 
   it.each([
-    ["missing email", { name: "Ada" }],
-    ["unknown field", { ...valid, role: "admin" }],
+    ["missing title", {}],
+    ["unknown field", { ...valid, ownerId: "someone" }],
   ])("returns 422 for %s", async (_label, body) => {
-    await request(app).post("/api/v1/users").send(body).expect(422);
+    await request(app).post("/api/v1/orders").auth(await tokenFor(randomUUID()), bearer).send(body).expect(422);
   });
 
   it("returns 400 for malformed JSON", async () => {
-    await request(app).post("/api/v1/users").set("content-type", "application/json").send("{").expect(400);
+    await request(app).post("/api/v1/orders").set("content-type", "application/json").send("{").expect(400);
   });
 });
 
-describe("GET /api/v1/users/:id", () => {
-  it("returns 404 for an unknown id", async () => {
-    const res = await request(app).get("/api/v1/users/00000000-0000-4000-8000-000000000000").expect(404);
+describe("request id", () => {
+  it("is the same in the error body and the response header", async () => {
+    const res = await request(app).get("/api/v1/nope").expect(404);
 
     expect(res.body).toMatchObject({ success: false, error: { code: "NOT_FOUND" } });
-    expect(res.body.error.requestId).toBeDefined();
+    expect(res.body.error.requestId).toBe(res.headers["x-request-id"]);
+  });
+
+  it("keeps a plain id from the caller and replaces anything else", async () => {
+    const kept = await request(app).get("/api/v1/nope").set("x-request-id", "trace-123");
+    const replaced = await request(app).get("/api/v1/nope").set("x-request-id", "not a token!");
+
+    expect(kept.body.error.requestId).toBe("trace-123");
+    expect(replaced.body.error.requestId).not.toBe("not a token!");
   });
 });
 ```

@@ -37,6 +37,20 @@ export const closeTestDb = () => mongoose.disconnect();
 
 Import the models before calling `connectTestDb` so `syncIndexes` sees them.
 
+```ts
+// tests/unit/id.test.ts
+import { Types } from "mongoose";
+import { describe, expect, it } from "vitest";
+import { idSchema } from "../../src/schemas/id.js";
+
+describe("idSchema", () => {
+  it("accepts an ObjectId and nothing else", () => {
+    expect(idSchema.safeParse(new Types.ObjectId().toString()).success).toBe(true);
+    expect(idSchema.safeParse("3f1c9e0a-8b7d-4c5e-9a2b-1d6f0e4c7a11").success).toBe(false);
+  });
+});
+```
+
 ## What to test
 
 - Model rules: required fields, enums, unique indexes (expect code `11000`).

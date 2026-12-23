@@ -14,41 +14,31 @@ uv add beanie
 
 Beanie 2.x uses PyMongo's `AsyncMongoClient` (Beanie 1.x used Motor). Check `requires-python` of the installed release: Beanie 2.2 does not support Python 3.14.
 
+Add the connection to `Settings` in `app/core/config.py` (`references/project-structure.md`):
+
 ```python
-# app/core/config.py
-from functools import lru_cache
-
-from pydantic_settings import BaseSettings, SettingsConfigDict
-
-
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
+# add to class Settings
     mongodb_uri: str
     mongodb_db_name: str
-
-
-@lru_cache
-def get_settings() -> Settings:
-    return Settings()
 ```
 
 ```python
-# app/users/models.py
+# app/orders/models.py
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import ClassVar
 
-from beanie import Document, Indexed
-from pydantic import EmailStr, Field
+from beanie import Document
+from pydantic import Field
 
 
-class User(Document):
-    name: str
-    email: Annotated[EmailStr, Indexed(unique=True)]
+class Order(Document):
+    owner_id: str
+    title: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     class Settings:
-        name = "users"
+        name = "orders"
+        indexes: ClassVar = ["owner_id"]
 ```
 
 ```python
@@ -61,7 +51,7 @@ from fastapi import FastAPI
 from pymongo import AsyncMongoClient
 
 from app.core.config import get_settings
-from app.users.models import User
+from app.orders.models import Order
 
 
 @asynccontextmanager
@@ -70,12 +60,13 @@ async def mongo_lifespan(_: FastAPI) -> AsyncIterator[None]:
     client: AsyncMongoClient[dict[str, object]] = AsyncMongoClient(
         settings.mongodb_uri, serverSelectionTimeoutMS=5000
     )
-    await init_beanie(database=client[settings.mongodb_db_name], document_models=[User])
+    await init_beanie(database=client[settings.mongodb_db_name], document_models=[Order])
     yield
     await client.close()
 ```
 
 - Every `Document` must be listed in `document_models`.
+- Ids are ObjectIds: use `PydanticObjectId` in schemas and path parameters.
 - Catch `pymongo.errors.DuplicateKeyError` and return 409.
 - Partial updates: `data.model_dump(exclude_unset=True)` then `await doc.set(...)`.
 - Paginate lists with `page`/`limit` and a capped limit: `.skip((page - 1) * limit).limit(limit)`.

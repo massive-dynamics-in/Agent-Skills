@@ -55,7 +55,7 @@ export class ApiError extends Error {
   }
 }
 
-/** The one HTTP client. Add an auth token here with a request interceptor. */
+/** The one HTTP client. `auth.md` adds sign-in to it. */
 export const http = axios.create({ baseURL: env.apiUrl, timeout: 10_000 });
 
 // Every failure reaches the caller as an ApiError; a cancelled request stays cancelled.
@@ -198,4 +198,4 @@ Design each screen for desktop, tablet and mobile together, and check all three 
 
 ## Error boundaries
 
-Wrap routes (and risky widgets) in an error boundary with a retry action. Report errors to your monitoring tool.
+Wrap routes (and risky widgets) in an error boundary with a translated message and a retry action; the framework's default screen is in English. Report errors to your monitoring tool.

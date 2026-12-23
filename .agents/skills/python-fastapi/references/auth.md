@@ -3,13 +3,17 @@
 Use a maintained auth provider instead when the project allows it. If it does not, this is the minimum.
 
 - Passwords hashed with Argon2id, at least 15 characters (password-only login).
-- Access token: JWT, 15 minutes. Verified by `make_current_user_id` (`references/best-practices.md`).
+- Access token: JWT, 15 minutes. Verified by `current_user_id` (`references/project-structure.md`).
 - Refresh token: random, single use, only its hash is stored. Reusing one revokes every token from that login.
+- Mobile apps and servers get both tokens in the body, and send the refresh token back in the body.
+- A browser app sends `x-auth-transport: cookie`. The refresh token then travels only in an `HttpOnly`, `SameSite=Strict` cookie, and the access token stays in the app's memory. Never put either in `localStorage`.
 - Rate-limit `register` and `login` at the proxy or with a library such as `slowapi`. This example does not.
 
 ```bash
 uv add pyjwt argon2-cffi
 ```
+
+The cookie is `SameSite=Strict`, so the web app and the API must be on the same site: one origin behind a proxy (the Vite dev proxy does this), or subdomains of one domain. It is `Secure`; if a browser drops it on plain `http://localhost` (Safari does), set `COOKIE_SECURE=false` in that `.env` only.
 
 ```python
 # app/auth/schemas.py
@@ -33,12 +37,12 @@ class LoginIn(BaseModel):
 class RefreshIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    refresh_token: str = Field(max_length=200)
+    refresh_token: str | None = Field(default=None, max_length=200)
 
 
 class TokenPair(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: str | None = None  # left out when it travels in the cookie
 ```
 
 ```python
@@ -190,13 +194,59 @@ class AuthService:
 # app/auth/router.py
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Cookie, Depends, Header, Request, Response, status
 
 from app.auth.schemas import LoginIn, RefreshIn, RegisterIn, TokenPair
-from app.auth.service import AuthService
+from app.auth.service import REFRESH_TTL, AuthService
+from app.core.config import Settings, get_settings
 from app.core.responses import Success
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+COOKIE = "refresh_token"
+
+
+class Transport:
+    """Where the refresh token travels: a cookie for browsers, the body for everything else."""
+
+    def __init__(
+        self,
+        request: Request,
+        response: Response,
+        settings: Annotated[Settings, Depends(get_settings)],
+        x_auth_transport: Annotated[str | None, Header()] = None,
+        refresh_token: Annotated[str | None, Cookie()] = None,
+    ) -> None:
+        # The cookie counts only with this header, which another site cannot send.
+        self._browser = x_auth_transport == "cookie"
+        self._cookie = refresh_token
+        self._response = response
+        self._path = request.url.path.rsplit("/", 1)[0]  # the auth routes and nowhere else
+        self._secure = settings.cookie_secure
+
+    def received(self, data: RefreshIn | None) -> str:
+        token = self._cookie if self._browser else data.refresh_token if data else None
+        return token or ""  # an empty token matches nothing
+
+    def send(self, tokens: TokenPair) -> Success[TokenPair]:
+        self._response.headers["cache-control"] = "no-store"
+        if self._browser and tokens.refresh_token:
+            self._response.set_cookie(
+                COOKIE,
+                tokens.refresh_token,
+                max_age=int(REFRESH_TTL.total_seconds()),
+                path=self._path,
+                secure=self._secure,
+                httponly=True,
+                samesite="strict",
+            )
+            tokens = tokens.model_copy(update={"refresh_token": None})
+        return Success(data=tokens)
+
+    def clear(self) -> None:
+        if self._browser:
+            self._response.delete_cookie(
+                COOKIE, path=self._path, secure=self._secure, httponly=True, samesite="strict"
+            )
 
 
 def get_auth_service(request: Request) -> AuthService:
@@ -205,33 +255,35 @@ def get_auth_service(request: Request) -> AuthService:
 
 
 Service = Annotated[AuthService, Depends(get_auth_service)]
+Tokens = Annotated[Transport, Depends()]
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(data: RegisterIn, service: Service) -> Success[TokenPair]:
-    return Success(data=await service.register(data.email, data.password.get_secret_value()))
+@router.post("/register", status_code=status.HTTP_201_CREATED, response_model_exclude_none=True)
+async def register(data: RegisterIn, service: Service, tokens: Tokens) -> Success[TokenPair]:
+    return tokens.send(await service.register(data.email, data.password.get_secret_value()))
 
 
-@router.post("/login")
-async def login(data: LoginIn, service: Service) -> Success[TokenPair]:
-    return Success(data=await service.login(data.email, data.password.get_secret_value()))
+@router.post("/login", response_model_exclude_none=True)
+async def login(data: LoginIn, service: Service, tokens: Tokens) -> Success[TokenPair]:
+    return tokens.send(await service.login(data.email, data.password.get_secret_value()))
 
 
-@router.post("/refresh")
-async def refresh(data: RefreshIn, service: Service) -> Success[TokenPair]:
-    return Success(data=await service.refresh(data.refresh_token))
+@router.post("/refresh", response_model_exclude_none=True)
+async def refresh(
+    service: Service, tokens: Tokens, data: RefreshIn | None = None
+) -> Success[TokenPair]:
+    return tokens.send(await service.refresh(tokens.received(data)))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(data: RefreshIn, service: Service) -> None:
-    await service.logout(data.refresh_token)
+async def logout(service: Service, tokens: Tokens, data: RefreshIn | None = None) -> None:
+    await service.logout(tokens.received(data))
+    tokens.clear()
 ```
 
 ## Wiring
 
-Add `"app.auth"` to the import-linter `containers` in `pyproject.toml`.
-
-Add `jwt_secret: str = Field(min_length=32)` to `Settings` and a placeholder to `.env.example`. In `main.py`:
+Add `"app.auth"` to the import-linter `containers` in `pyproject.toml`. `jwt_secret` is already in `Settings`. In `main.py`:
 
 ```python
 # inside lifespan
@@ -241,23 +293,22 @@ app.state.auth_service = AuthService(MemoryAuthStore(), get_settings().jwt_secre
 app.include_router(auth_router, prefix="/api/v1")
 ```
 
-Protect a route with `Depends(make_current_user_id(secret))`, and check ownership of the record in the service.
+Protect a router with `dependencies=[Depends(current_user_id)]`, and check ownership of the record in the service.
 
 ## Tests
 
 ```python
 # tests/test_auth.py
 from collections.abc import AsyncIterator
-from typing import Annotated
-
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.auth.router import router
 from app.auth.service import AuthService, MemoryAuthStore
+from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
-from app.core.security import make_current_user_id
+from app.core.security import CurrentUserId
 
 SECRET = "test-secret-that-is-at-least-32-bytes"
 ACCOUNT = {"email": "ada@example.com", "password": "correct horse battery"}
@@ -268,10 +319,10 @@ def build_app() -> FastAPI:
     register_error_handlers(app)
     app.state.auth_service = AuthService(MemoryAuthStore(), SECRET)
     app.include_router(router)
-    current_user_id = make_current_user_id(SECRET)
+    app.dependency_overrides[get_settings] = lambda: Settings(jwt_secret=SECRET)
 
     @app.get("/me")
-    async def me(user_id: Annotated[str, Depends(current_user_id)]) -> dict[str, str]:
+    async def me(user_id: CurrentUserId) -> dict[str, str]:
         return {"id": user_id}
 
     return app
@@ -333,4 +384,20 @@ async def test_logout_ends_the_login(client: AsyncClient, tokens: dict[str, str]
 
     assert (await client.post("/auth/logout", json=body)).status_code == 204
     assert (await client.post("/auth/refresh", json=body)).status_code == 401
+
+
+async def test_browser_token_stays_in_a_cookie(
+    client: AsyncClient, tokens: dict[str, str]
+) -> None:
+    browser = {"x-auth-transport": "cookie"}
+    response = await client.post("/auth/login", json=ACCOUNT, headers=browser)
+    header = response.headers["set-cookie"]
+
+    assert "HttpOnly" in header and "Path=/auth" in header and "SameSite=strict" in header
+    assert "refresh_token" not in response.json()["data"]
+
+    cookie = {"cookie": header.split(";")[0]}
+    forged = await client.post("/auth/refresh", headers=cookie)  # what another site can send
+    assert forged.status_code == 401
+    assert (await client.post("/auth/refresh", headers={**cookie, **browser})).status_code == 200
 ```

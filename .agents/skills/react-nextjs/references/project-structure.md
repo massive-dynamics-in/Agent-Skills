@@ -58,12 +58,13 @@ src/
 │   │   ├── page.tsx
 │   │   ├── error.tsx  not-found.tsx  loading.tsx
 │   │   ├── (marketing)/      # route group, not in the URL
+│   │   ├── login/page.tsx    # with sign-in (references/auth.md)
 │   │   └── orders/
 │   │       ├── page.tsx
 │   │       ├── [id]/page.tsx
 │   │       ├── actions.ts    # "use server"
 │   │       └── _components/  # private to this route
-│   ├── manifest.ts  favicon.ico  apple-icon.png
+│   ├── global-error.tsx  manifest.ts  favicon.ico  apple-icon.png
 │   └── api/webhooks/route.ts
 ├── components/               # shared UI
 ├── i18n/                     # next-intl config and locales/
@@ -91,6 +92,64 @@ public/sw.js                  # service worker (references/pwa.md)
 | `not-found.tsx` | rendered by `notFound()` |
 | `route.ts` | HTTP handler; cannot sit beside `page.tsx` |
 
+## Error screens
+
+Add both with the first pages. Without them a crash shows Next's English text.
+
+```tsx
+// src/app/[locale]/error.tsx
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useEffect } from "react";
+
+interface ErrorPageProps {
+  error: Error & { digest?: string };
+  retry: () => void;
+}
+
+export default function ErrorPage({ error, retry }: ErrorPageProps) {
+  const t = useTranslations();
+
+  useEffect(() => {
+    console.error(error); // send to your error reporting
+  }, [error]);
+
+  return (
+    <main role="alert">
+      <h1>{t("something_went_wrong")}</h1>
+      <button type="button" onClick={() => retry()}>
+        {t("try_again")}
+      </button>
+    </main>
+  );
+}
+```
+
+`retry` is the prop name in the current Next.js 16; older versions pass `reset`.
+
+```tsx
+// src/app/global-error.tsx
+"use client";
+
+import messages from "@/i18n/locales/en.json";
+import { routing } from "@/i18n/routing";
+
+/** For errors in the root layout, where there is no translation provider. Uses the default language. */
+export default function GlobalError({ retry }: { retry: () => void }) {
+  return (
+    <html lang={routing.defaultLocale}>
+      <body>
+        <h1>{messages.something_went_wrong}</h1>
+        <button type="button" onClick={() => retry()}>
+          {messages.try_again}
+        </button>
+      </body>
+    </html>
+  );
+}
+```
+
 ## Pages with params
 
 ```tsx
@@ -101,6 +160,7 @@ import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { getOrder } from "@/features/orders/data";
+import { requireUser } from "@/lib/auth";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
@@ -117,6 +177,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
 }
 
 async function OrderDetails({ params }: { params: Promise<{ id: string }> }) {
+  await requireUser(); // your auth helper (references/auth.md)
   const { id } = await params;
   const order = await getOrder(id);
   if (!order) notFound();

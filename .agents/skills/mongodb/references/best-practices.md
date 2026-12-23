@@ -50,7 +50,7 @@ If records must be recoverable, add a `deletedAt` field (or a soft-delete plugin
 | Error | HTTP |
 |---|---|
 | `ValidationError` | 422 |
-| `CastError` (bad ObjectId) | 400 or 404 |
+| `CastError` (bad ObjectId) | 422; validating ids first prevents it |
 | code `11000` | 409 |
 
 ## Security

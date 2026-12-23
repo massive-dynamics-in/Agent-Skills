@@ -3,7 +3,8 @@
 ```bash
 npx @nestjs/cli@latest new my-api
 cd my-api
-npm install zod
+npm install zod jose @nestjs/config helmet cookie-parser
+npm install -D @types/cookie-parser
 npm pkg set scripts.typecheck="tsc --noEmit -p tsconfig.json"
 echo 24 > .nvmrc
 npx nest g resource orders
@@ -47,8 +48,9 @@ Add to `.oxlintrc.json`, keeping what is there, so business logic cannot depend 
 src/
 ├── main.ts
 ├── app.module.ts
-├── common/            # envelope, error filter, validation pipe, guards shared by modules
-├── config/
+├── common/            # app setup, envelope, error filter, validation pipe, auth guard
+├── config/            # env schema
+├── health/            # public health check
 └── orders/
     ├── orders.module.ts
     ├── orders.controller.ts
@@ -62,6 +64,66 @@ test/                  # e2e specs
 These are the names `nest g resource` generates. Inside a module the flow is controller -> service -> data access, and a module uses another only through what it exports.
 
 The CLI may include optional integrations (for example an observability module). Remove what the project does not want.
+
+## App setup
+
+Settings are validated at startup, so a missing or weak one stops the app with a message.
+
+```ts
+// src/config/env.ts
+import { z } from "zod";
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(3000),
+  JWT_SECRET: z.string().min(32),
+  CORS_ORIGINS: z
+    .string()
+    .default("http://localhost:5173")
+    .transform((value) => value.split(",").map((origin) => origin.trim())),
+});
+```
+
+```ts
+// src/common/configure-app.ts
+import { type INestApplication, RequestMethod } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import cookieParser from "cookie-parser";
+import helmet from "helmet";
+
+/** Everything set on the app itself. `main.ts` and the e2e tests both call it. */
+export function configureApp(app: INestApplication): void {
+  const config = app.get(ConfigService);
+  app.setGlobalPrefix("api/v1", { exclude: [{ path: "health", method: RequestMethod.GET }] });
+  app.use(helmet(), cookieParser());
+  app.enableCors({ origin: config.getOrThrow<string[]>("CORS_ORIGINS"), credentials: true });
+}
+```
+
+In the generated `main.ts`, keep what is there and add before `app.listen`:
+
+```ts
+// in main.ts
+configureApp(app);
+app.enableShutdownHooks();
+```
+
+The request body limit is 100 kB by default. Behind a proxy, set `trust proxy` to the number of proxies on the underlying Express app, never `true`.
+
+```ts
+// src/health/health.controller.ts
+import { Controller, Get } from "@nestjs/common";
+import { Public } from "../common/public.decorator.js";
+
+@Public()
+@Controller("health")
+export class HealthController {
+  @Get()
+  check() {
+    return { status: "ok" };
+  }
+}
+```
 
 ## Response shape
 
@@ -143,9 +205,17 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
-    const requestId = http.getRequest<Request>().header("x-request-id") ?? randomUUID();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
     const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    if (status >= 500) this.logger.error({ requestId, exception });
+
+    const incoming = request.header("x-request-id") ?? "";
+    const requestId = /^[\w-]{1,128}$/.test(incoming) ? incoming : randomUUID();
+    response.setHeader("x-request-id", requestId);
+    // The same id goes to the log, so a reported error can be found there.
+    const line = `${request.method} ${request.path} -> ${status} request_id=${requestId}`;
+    if (status >= 500) this.logger.error(line, exception instanceof Error ? exception.stack : String(exception));
+    else this.logger.warn(line);
 
     // Internal messages are never sent to the client.
     const body = exception instanceof HttpException && status < 500 ? exception.getResponse() : "";
@@ -159,7 +229,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
       requestId,
     };
 
-    http.getResponse<Response>().status(status).json({ success: false, error });
+    response.status(status).json({ success: false, error });
   }
 }
 ```
@@ -181,14 +251,97 @@ export const validationPipe = new StandardSchemaValidationPipe({
 });
 ```
 
+## Authentication
+
+A global guard, so every route needs a token unless marked `@Public()`, as the health check is. Signup, login and refresh tokens are in `references/auth.md`.
+
+```ts
+// src/common/public.decorator.ts
+import { SetMetadata } from "@nestjs/common";
+
+export const IS_PUBLIC = "isPublic";
+export const Public = () => SetMetadata(IS_PUBLIC, true);
+```
+
+```ts
+// src/common/jwt-auth.guard.ts
+import {
+  type CanActivate,
+  type ExecutionContext,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Reflector } from "@nestjs/core";
+import type { Request } from "express";
+import { jwtVerify } from "jose";
+import { IS_PUBLIC } from "./public.decorator.js";
+
+export const JWT_SECRET = Symbol("JWT_SECRET");
+/** List it in the providers of each module that signs or checks tokens. */
+export const jwtSecretProvider = {
+  provide: JWT_SECRET,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => new TextEncoder().encode(config.getOrThrow<string>("JWT_SECRET")),
+};
+export type AuthRequest = Request & { userId?: string };
+
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(JWT_SECRET) private readonly secret: Uint8Array,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
+
+    const request = context.switchToHttp().getRequest<AuthRequest>();
+    const [scheme, token] = request.headers.authorization?.split(" ") ?? [];
+    if (scheme !== "Bearer" || !token) throw new UnauthorizedException("Sign in required");
+
+    try {
+      const { payload } = await jwtVerify(token, this.secret, { algorithms: ["HS256"] });
+      if (!payload.sub) throw new Error("Token has no subject");
+      request.userId = payload.sub;
+    } catch {
+      throw new UnauthorizedException("Invalid or expired token");
+    }
+    return true;
+  }
+}
+```
+
+```ts
+// src/common/current-user.decorator.ts
+import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
+import type { AuthRequest } from "./jwt-auth.guard.js";
+
+/** The signed-in user's id, set by `JwtAuthGuard`. Not for `@Public()` routes. */
+export const CurrentUserId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) => context.switchToHttp().getRequest<AuthRequest>().userId,
+);
+```
+
 ## Validation with a schema (NestJS 12)
+
+```ts
+// src/common/id.ts
+import { z } from "zod";
+
+/** A record id. UUIDs here; with MongoDB use the ObjectId `idSchema` of the `mongodb` skill instead. */
+export const idSchema = z.uuid();
+```
 
 ```ts
 // src/orders/dto/create-order.dto.ts
 import { z } from "zod";
+import { idSchema } from "../../common/id.js";
 
 export const createOrderSchema = z.strictObject({
-  productId: z.uuid(),
+  productId: idSchema,
   quantity: z.number().int().positive().max(100),
 });
 
@@ -206,28 +359,33 @@ export interface Order extends CreateOrderDto {
   id: string;
 }
 
+// The owner stays on the server.
+const toOrder = ({ id, productId, quantity }: Order): Order => ({ id, productId, quantity });
+
 @Injectable()
 export class OrdersService {
   // Replace with a repository or model injected through the constructor.
-  private readonly orders = new Map<string, Order>();
+  private readonly orders = new Map<string, Order & { ownerId: string }>();
 
-  create(dto: CreateOrderDto): Order {
+  create(dto: CreateOrderDto, ownerId: string): Order {
     const order = { id: randomUUID(), ...dto };
-    this.orders.set(order.id, order);
+    this.orders.set(order.id, { ...order, ownerId });
     return order;
   }
 
   /** Newest first. Let the database sort, skip and limit. */
-  findAll({ page, limit }: PageQuery): Paginated<Order> {
-    const all = [...this.orders.values()].reverse();
+  findAll({ page, limit }: PageQuery, ownerId: string): Paginated<Order> {
+    const owned = [...this.orders.values()].filter((order) => order.ownerId === ownerId).reverse();
     const start = (page - 1) * limit;
-    return new Paginated(all.slice(start, start + limit), { page, limit, total: all.length });
+    const items = owned.slice(start, start + limit).map(toOrder);
+    return new Paginated(items, { page, limit, total: owned.length });
   }
 
-  findOne(id: string): Order {
+  findOne(id: string, ownerId: string): Order {
     const order = this.orders.get(id);
-    if (!order) throw new NotFoundException("Order not found");
-    return order;
+    // Someone else's order is reported as missing, so ids reveal nothing.
+    if (!order || order.ownerId !== ownerId) throw new NotFoundException("Order not found");
+    return toOrder(order);
   }
 }
 ```
@@ -235,7 +393,8 @@ export class OrdersService {
 ```ts
 // src/orders/orders.controller.ts
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
-import { z } from "zod";
+import { CurrentUserId } from "../common/current-user.decorator.js";
+import { idSchema } from "../common/id.js";
 import { type PageQuery, pageQuerySchema } from "../common/pagination.js";
 import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.dto.js";
 import { OrdersService } from "./orders.service.js";
@@ -245,18 +404,18 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @Post()
-  create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto) {
-    return this.orders.create(dto);
+  create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto, @CurrentUserId() userId: string) {
+    return this.orders.create(dto, userId);
   }
 
   @Get()
-  findAll(@Query({ schema: pageQuerySchema }) query: PageQuery) {
-    return this.orders.findAll(query);
+  findAll(@Query({ schema: pageQuerySchema }) query: PageQuery, @CurrentUserId() userId: string) {
+    return this.orders.findAll(query, userId);
   }
 
   @Get(":id")
-  findOne(@Param("id", { schema: z.uuid() }) id: string) {
-    return this.orders.findOne(id);
+  findOne(@Param("id", { schema: idSchema }) id: string, @CurrentUserId() userId: string) {
+    return this.orders.findOne(id, userId);
   }
 }
 ```
@@ -279,15 +438,22 @@ The `schema` option does nothing without the pipe. Add the `imports` and `provid
 ```ts
 // src/app.module.ts
 import { Module } from "@nestjs/common";
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
+import { ConfigModule } from "@nestjs/config";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { EnvelopeInterceptor } from "./common/envelope.interceptor.js";
+import { JwtAuthGuard, jwtSecretProvider } from "./common/jwt-auth.guard.js";
 import { validationPipe } from "./common/validation.pipe.js";
+import { envSchema } from "./config/env.js";
+import { HealthController } from "./health/health.controller.js";
 import { OrdersModule } from "./orders/orders.module.js";
 
 @Module({
-  imports: [OrdersModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }), OrdersModule],
+  controllers: [HealthController],
   providers: [
+    jwtSecretProvider,
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_PIPE, useValue: validationPipe },
     { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
@@ -295,6 +461,8 @@ import { OrdersModule } from "./orders/orders.module.js";
 })
 export class AppModule {}
 ```
+
+Set `JWT_SECRET` (32 bytes or more) in `.env`, with a placeholder in `.env.example`, and `CORS_ORIGINS` to the addresses of your web apps.
 
 ## NestJS 11 and earlier
 

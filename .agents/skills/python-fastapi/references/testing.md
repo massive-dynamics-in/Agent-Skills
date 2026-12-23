@@ -7,31 +7,63 @@ uv add --dev pytest pytest-asyncio httpx asgi-lifespan
 `httpx.ASGITransport` does not run `lifespan`, so wrap the app in `LifespanManager`.
 
 ```python
-# tests/test_users.py
+# tests/test_orders.py
+import logging
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
+import jwt
 import pytest
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
+from app.core.config import get_settings
 from app.main import create_app
+
+SECRET = "test-secret-that-is-at-least-32-bytes"
+
+
+def token_for(user_id: str) -> dict[str, str]:
+    claims = {"sub": user_id, "exp": datetime.now(UTC) + timedelta(minutes=5)}
+    return {"Authorization": f"Bearer {jwt.encode(claims, SECRET, algorithm='HS256')}"}
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
+    monkeypatch.setenv("JWT_SECRET", SECRET)
+    get_settings.cache_clear()
     async with LifespanManager(create_app()) as manager:
         transport = ASGITransport(app=manager.app)
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             yield ac
 
 
-async def test_create_and_fetch_user(client: AsyncClient) -> None:
-    created = await client.post("/api/v1/users", json={"name": "Ada", "email": "ada@example.com"})
-    assert created.status_code == 201
+async def test_orders_need_a_token(client: AsyncClient) -> None:
+    response = await client.post("/api/v1/orders", json={"title": "Desk"})
 
-    fetched = await client.get(f"/api/v1/users/{created.json()['data']['id']}")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+async def test_an_order_is_returned_to_its_owner_only(client: AsyncClient) -> None:
+    owner, other = token_for(str(uuid4())), token_for(str(uuid4()))
+    created = await client.post("/api/v1/orders", json={"title": "Desk"}, headers=owner)
+    assert created.status_code == 201
+    url = f"/api/v1/orders/{created.json()['data']['id']}"
+
+    fetched = await client.get(url, headers=owner)
     assert fetched.json()["success"] is True
-    assert fetched.json()["data"]["email"] == "ada@example.com"
+    assert fetched.json()["data"]["title"] == "Desk"
+    assert (await client.get(url, headers=other)).status_code == 404
+
+
+@pytest.mark.parametrize("body", [{}, {"title": ""}, {"title": "Desk", "owner_id": "someone"}])
+async def test_invalid_body(client: AsyncClient, body: dict[str, str]) -> None:
+    response = await client.post("/api/v1/orders", json=body, headers=token_for("u1"))
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
 
 
 async def test_list_is_paginated(client: AsyncClient) -> None:
@@ -42,21 +74,15 @@ async def test_list_is_paginated(client: AsyncClient) -> None:
     assert (await client.get("/api/v1/products?limit=101")).status_code == 422
 
 
-async def test_duplicate_email_conflicts(client: AsyncClient) -> None:
-    body = {"name": "Ada", "email": "ada@example.com"}
-    await client.post("/api/v1/users", json=body)
-    response = await client.post("/api/v1/users", json=body)
+async def test_an_error_can_be_found_in_the_log(
+    client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING):
+        response = await client.get("/api/v1/nope", headers={"x-request-id": "trace-123"})
 
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "CONFLICT"
-
-
-@pytest.mark.parametrize("body", [{"name": "Ada"}, {"name": "", "email": "a@example.com"}])
-async def test_invalid_body(client: AsyncClient, body: dict[str, str]) -> None:
-    response = await client.post("/api/v1/users", json=body)
-
-    assert response.status_code == 422
-    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+    assert response.json()["error"]["request_id"] == "trace-123"
+    assert response.headers["x-request-id"] == "trace-123"
+    assert "request_id=trace-123" in caplog.text
 ```
 
 Requires `asyncio_mode = "auto"`.

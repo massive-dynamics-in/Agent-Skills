@@ -23,11 +23,11 @@ describe("OrdersController", () => {
     controller = moduleRef.get(OrdersController);
   });
 
-  it("returns the order from the service", () => {
+  it("asks the service for the caller's order", () => {
     service.findOne.mockReturnValue({ id: "1" });
 
-    expect(controller.findOne("1")).toEqual({ id: "1" });
-    expect(service.findOne).toHaveBeenCalledWith("1");
+    expect(controller.findOne("1", "user-1")).toEqual({ id: "1" });
+    expect(service.findOne).toHaveBeenCalledWith("1", "user-1");
   });
 });
 ```
@@ -38,51 +38,84 @@ Services with no framework needs can be constructed directly: `new OrdersService
 
 ```ts
 // test/orders.e2e-spec.ts
+import { randomUUID } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { SignJWT } from "jose";
 import request from "supertest";
-import { afterAll, beforeAll, describe, it } from "vitest";
-import { AppModule } from "../src/app.module.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { configureApp } from "../src/common/configure-app.js";
+
+const secret = "test-secret-that-is-at-least-32-bytes";
+const bearer = { type: "bearer" } as const;
+const tokenForNewUser = () =>
+  new SignJWT()
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(randomUUID())
+    .setExpirationTime("5m")
+    .sign(new TextEncoder().encode(secret));
 
 describe("orders (e2e)", () => {
   let app: INestApplication;
 
   beforeAll(async () => {
+    vi.stubEnv("JWT_SECRET", secret);
+    // Imported after the stub: the settings are validated when the module loads.
+    const { AppModule } = await import("../src/app.module.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();
+    configureApp(app);
     await app.init();
   });
   afterAll(() => app.close());
 
   const server = () => request(app.getHttpServer());
   const order = { productId: "3f1c9e0a-8b7d-4c5e-9a2b-1d6f0e4c7a11", quantity: 1 };
+  const create = (token: string, body: object) => server().post("/api/v1/orders").auth(token, bearer).send(body);
+
+  it("requires a token", () => server().post("/api/v1/orders").send(order).expect(401));
 
   it("rejects an invalid body with 422", async () => {
-    const res = await server().post("/orders").send({}).expect(422);
+    const res = await create(await tokenForNewUser(), {}).expect(422);
 
     expect(res.body).toMatchObject({ success: false, error: { code: "VALIDATION_FAILED" } });
   });
 
-  it("creates orders and lists them by page", async () => {
-    await server().post("/orders").send(order).expect(201);
-    await server().post("/orders").send({ ...order, quantity: 2 }).expect(201);
+  it("lists the caller's orders by page", async () => {
+    const [owner, other] = [await tokenForNewUser(), await tokenForNewUser()];
+    await create(owner, order).expect(201);
+    await create(owner, { ...order, quantity: 2 }).expect(201);
 
-    const res = await server().get("/orders?page=2&limit=1").expect(200);
+    const res = await server().get("/api/v1/orders?page=2&limit=1").auth(owner, bearer).expect(200);
+    const others = await server().get("/api/v1/orders").auth(other, bearer).expect(200);
 
     expect(res.body).toMatchObject({ success: true, data: [{ quantity: 1 }] });
     expect(res.body.meta).toEqual({ page: 2, limit: 1, total: 2 });
+    expect(others.body.meta).toMatchObject({ total: 0 });
   });
 
-  it("caps the page size", () => server().get("/orders?limit=101").expect(422));
+  it("returns an order to its owner only", async () => {
+    const [owner, other] = [await tokenForNewUser(), await tokenForNewUser()];
+    const created = await create(owner, order).expect(201);
+    const { id } = created.body.data as { id: string };
 
-  it("answers malformed JSON with 400", async () => {
-    const res = await server().post("/orders").set("content-type", "application/json").send("{").expect(400);
+    await server().get(`/api/v1/orders/${id}`).auth(owner, bearer).expect(200);
+    await server().get(`/api/v1/orders/${id}`).auth(other, bearer).expect(404);
+  });
+
+  it("caps the page size", async () => {
+    await server().get("/api/v1/orders?limit=101").auth(await tokenForNewUser(), bearer).expect(422);
+  });
+
+  it("answers malformed JSON with 400 and an id that can be traced", async () => {
+    const res = await server().post("/api/v1/orders").set("content-type", "application/json").send("{").expect(400);
 
     expect(res.body).toMatchObject({ success: false, error: { code: "BAD_REQUEST" } });
+    expect(res.body.error.requestId).toBe(res.headers["x-request-id"]);
   });
 });
 ```
 
-- Once the auth guard is registered, send a token or mark the route `@Public()`.
-- Global setup applied in `main.ts` (prefix, versioning) is not applied here; share it through a `configureApp(app)` function.
+- The auth guard is global: send a token or mark the route `@Public()`.
+- What `main.ts` sets on the app is not applied here, so call `configureApp(app)`, as above.
 - Replace external services with `overrideProvider(...).useValue(...)`; override guards with `overrideGuard` only when the test is not about access control.

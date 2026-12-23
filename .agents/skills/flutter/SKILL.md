@@ -1,6 +1,6 @@
 ---
 name: flutter
-description: Flutter and Dart mobile app development for Android and iOS - project structure, Dart style, widgets, Riverpod state, navigation, networking, storage, localization, native platform code, permissions, signing, store release and testing. Use when creating or changing a Flutter app, screen or widget, editing pubspec.yaml or the android and ios folders, or debugging Flutter builds.
+description: Flutter and Dart mobile app development for Android and iOS - project structure, Dart style, widgets, Riverpod state, navigation, networking, sign-in, storage, localization, native platform code, permissions, signing, store release and testing. Use when creating or changing a Flutter app, screen or widget, editing pubspec.yaml or the android and ios folders, or debugging Flutter builds.
 ---
 
 # Flutter (Android and iOS)
@@ -45,6 +45,7 @@ Read `references/project-structure.md` before creating a file, and keep the proj
 | Dart and widget coding style | `references/coding-style.md` |
 | Translations (any task that shows text) | `references/i18n.md` |
 | State, navigation, storage, performance, accessibility, security | `references/best-practices.md` |
+| Sign-in, token renewal, protected screens | `references/auth.md` |
 | Android and iOS setup, permissions, native code | `references/platforms.md` |
 | Unit, widget, golden and integration tests | `references/testing.md` |
 | Signing, builds, stores, CI | `references/release.md` |

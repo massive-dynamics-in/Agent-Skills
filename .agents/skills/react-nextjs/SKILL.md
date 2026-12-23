@@ -1,6 +1,6 @@
 ---
 name: react-nextjs
-description: Next.js App Router development - project structure, server and client components, data fetching, caching and Cache Components, server actions, route handlers, proxy, metadata, security, deployment and testing. Use when creating or changing a Next.js app, page, layout, route handler or server action, or debugging rendering, hydration or caching behaviour.
+description: Next.js App Router development - project structure, server and client components, data fetching, caching and Cache Components, server actions, route handlers, proxy, sign-in, metadata, security, deployment and testing. Use when creating or changing a Next.js app, page, layout, route handler or server action, or debugging rendering, hydration or caching behaviour.
 ---
 
 # Next.js (App Router)
@@ -35,6 +35,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 | Layout and file conventions | `references/project-structure.md` |
 | Translations (set up first) | `references/i18n.md` |
 | Installable app, offline page | `references/pwa.md` |
+| Sign-in against an API, protected pages | `references/auth.md` |
 | Data, caching, mutations, security, performance | `references/best-practices.md` |
 | Tests | `references/testing.md` |
 

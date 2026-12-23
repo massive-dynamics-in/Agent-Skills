@@ -5,20 +5,22 @@ src/
 ├── server.ts
 ├── app.ts
 ├── config/env.ts
-├── routes/index.ts, users.ts, products.ts
-├── controllers/users.ts, products.ts
-├── services/users.ts, products.ts
-├── schemas/users.ts, pagination.ts
+├── routes/index.ts, orders.ts, products.ts
+├── controllers/orders.ts, products.ts
+├── services/orders.ts, products.ts
+├── schemas/orders.ts, id.ts, pagination.ts
 ├── middlewares/validate.ts, error-handler.ts, authenticate.ts
-└── utils/response.ts, logger.ts, errors.ts, shutdown.ts
+└── utils/response.ts, request-id.ts, logger.ts, errors.ts, shutdown.ts
 ```
 
-`env.ts`, `logger.ts`, `errors.ts` and `shutdown.ts` come from the `nodejs` skill.
+`env.ts`, `logger.ts`, `errors.ts` and `shutdown.ts` come from the `nodejs` skill. `authenticate.ts` is in `references/best-practices.md`.
 
 ```bash
 npm install express helmet cors express-rate-limit pino-http zod pino jose
 npm install -D @types/express @types/cors supertest @types/supertest
 ```
+
+Routes need a signed-in user unless they are deliberately public. Add `JWT_SECRET: z.string().min(32),` to the schema in `config/env.ts`, a placeholder to `.env.example`, and a test value to `env` in `vitest.config.ts`.
 
 ## Response shape
 
@@ -36,44 +38,50 @@ export function sendSuccess(res: Response, data: unknown, status = 200, meta: ob
 
 ## One resource, end to end
 
+Orders belong to the signed-in user: every query takes the owner, so one user can never read another's.
+
 ```ts
-// src/schemas/users.ts
+// src/schemas/id.ts
 import { z } from "zod";
 
-export const createUserSchema = z.strictObject({
-  name: z.string().trim().min(1).max(100),
-  email: z.email(),
-});
-export const userParamsSchema = z.object({ id: z.uuid() });
+/** A record id. UUIDs here; with MongoDB use the ObjectId `idSchema` of the `mongodb` skill instead. */
+export const idSchema = z.uuid();
+```
 
-export type CreateUserInput = z.infer<typeof createUserSchema>;
-export interface User extends CreateUserInput {
+```ts
+// src/schemas/orders.ts
+import { z } from "zod";
+import { idSchema } from "./id.js";
+
+export const createOrderSchema = z.strictObject({ title: z.string().trim().min(1).max(200) });
+export const orderParamsSchema = z.object({ id: idSchema });
+
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
+export interface Order extends CreateOrderInput {
   id: string;
 }
 ```
 
 ```ts
-// src/services/users.ts
+// src/services/orders.ts
 import { randomUUID } from "node:crypto";
-import type { CreateUserInput, User } from "../schemas/users.js";
-import { conflict, notFound } from "../utils/errors.js";
+import type { CreateOrderInput, Order } from "../schemas/orders.js";
+import { notFound } from "../utils/errors.js";
 
 // Replace this Map with your data access layer.
-const users = new Map<string, User>();
+const orders = new Map<string, Order & { ownerId: string }>();
 
-export async function createUser(input: CreateUserInput): Promise<User> {
-  if ([...users.values()].some((user) => user.email === input.email)) {
-    throw conflict("Email already registered");
-  }
-  const user = { id: randomUUID(), ...input };
-  users.set(user.id, user);
-  return user;
+export async function createOrder(input: CreateOrderInput, ownerId: string): Promise<Order> {
+  const order = { id: randomUUID(), ...input };
+  orders.set(order.id, { ...order, ownerId });
+  return order;
 }
 
-export async function getUser(id: string): Promise<User> {
-  const user = users.get(id);
-  if (!user) throw notFound("User not found");
-  return user;
+export async function getOrder(id: string, ownerId: string): Promise<Order> {
+  const order = orders.get(id);
+  // Someone else's order is reported as missing, so ids reveal nothing.
+  if (!order || order.ownerId !== ownerId) throw notFound("Order not found");
+  return { id: order.id, title: order.title };
 }
 ```
 
@@ -99,54 +107,79 @@ export function validate(source: Source, schema: z.ZodType): RequestHandler {
 ```
 
 ```ts
-// src/controllers/users.ts
+// src/controllers/orders.ts
 import type { Request, Response } from "express";
-import type { CreateUserInput } from "../schemas/users.js";
-import * as usersService from "../services/users.js";
+import type { CreateOrderInput } from "../schemas/orders.js";
+import * as ordersService from "../services/orders.js";
 import { sendSuccess } from "../utils/response.js";
 
 export async function create(_req: Request, res: Response) {
-  sendSuccess(res, await usersService.createUser(res.locals.body as CreateUserInput), 201);
+  const input = res.locals.body as CreateOrderInput;
+  sendSuccess(res, await ordersService.createOrder(input, res.locals.userId as string), 201);
 }
 
 export async function getById(_req: Request, res: Response) {
   const { id } = res.locals.params as { id: string };
-  sendSuccess(res, await usersService.getUser(id));
+  sendSuccess(res, await ordersService.getOrder(id, res.locals.userId as string));
 }
 ```
 
-The `as` is safe only because `validate` ran on the route; keep them together.
+The `as` casts are safe only because `authenticate` and `validate` ran on the route; keep them together.
 
 ```ts
-// src/routes/users.ts
+// src/routes/orders.ts
 import { Router } from "express";
-import * as users from "../controllers/users.js";
+import * as orders from "../controllers/orders.js";
 import { validate } from "../middlewares/validate.js";
-import { createUserSchema, userParamsSchema } from "../schemas/users.js";
+import { createOrderSchema, orderParamsSchema } from "../schemas/orders.js";
 
-export const usersRouter = Router();
+export const ordersRouter = Router();
 
-usersRouter.post("/", validate("body", createUserSchema), users.create);
-usersRouter.get("/:id", validate("params", userParamsSchema), users.getById);
+ordersRouter.post("/", validate("body", createOrderSchema), orders.create);
+ordersRouter.get("/:id", validate("params", orderParamsSchema), orders.getById);
 ```
 
 ```ts
 // src/routes/index.ts
 import { Router } from "express";
+import { env } from "../config/env.js";
+import { authenticate } from "../middlewares/authenticate.js";
+import { ordersRouter } from "./orders.js";
 import { productsRouter } from "./products.js";
-import { usersRouter } from "./users.js";
+
+const secret = new TextEncoder().encode(env.JWT_SECRET);
 
 export const apiRouter = Router();
+// Public on purpose: a catalogue anyone may read.
 apiRouter.use("/products", productsRouter);
-apiRouter.use("/users", usersRouter);
+apiRouter.use("/orders", authenticate(secret), ordersRouter);
+```
+
+Every request has one id, used in its log lines, its error body and the `x-request-id` response header, so a reported error can be found in the logs.
+
+```ts
+// src/utils/request-id.ts
+import { randomUUID } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+/** The caller's `x-request-id` when it is a plain token, otherwise a new one. Stable per request. */
+export function requestId(req: IncomingMessage, res: ServerResponse): string {
+  const current = res.getHeader("x-request-id");
+  if (typeof current === "string") return current;
+
+  const sent = req.headers["x-request-id"];
+  const id = typeof sent === "string" && /^[\w-]{1,128}$/.test(sent) ? sent : randomUUID();
+  res.setHeader("x-request-id", id);
+  return id;
+}
 ```
 
 ```ts
 // src/middlewares/error-handler.ts
-import { randomUUID } from "node:crypto";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { AppError, notFound } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
+import { requestId } from "../utils/request-id.js";
 
 export const unknownRoute: RequestHandler = () => {
   throw notFound("Route not found");
@@ -165,10 +198,10 @@ function toAppError(err: unknown): AppError {
 export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
   if (res.headersSent) return next(err);
 
-  const requestId = req.header("x-request-id") ?? randomUUID();
+  const id = requestId(req, res);
   const { status, code, message, details = [] } = toAppError(err);
-  if (status >= 500) logger.error({ err, requestId }, "unhandled error");
-  res.status(status).json({ success: false, error: { code, message, details, requestId } });
+  if (status >= 500) logger.error({ err, requestId: id }, "unhandled error");
+  res.status(status).json({ success: false, error: { code, message, details, requestId: id } });
 };
 ```
 
@@ -248,11 +281,12 @@ import { env } from "./config/env.js";
 import { errorHandler, unknownRoute } from "./middlewares/error-handler.js";
 import { apiRouter } from "./routes/index.js";
 import { logger } from "./utils/logger.js";
+import { requestId } from "./utils/request-id.js";
 
 export const app = express();
 
 app.disable("x-powered-by");
-app.use(pinoHttp({ logger }));
+app.use(pinoHttp({ logger, genReqId: requestId }));
 app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGINS, credentials: true }));
 app.use(express.json({ limit: "100kb" }));

@@ -2,40 +2,12 @@
 
 ## Errors
 
-Services raise `AppError`; handlers convert it. Invalid input returns 422 without echoing the submitted values. `AppError`, `HTTPException`, validation and unhandled errors all use the `api-design` error shape (see `references/project-structure.md`). Never enable `debug=True` in production.
+Services raise `AppError`; handlers convert it, and log each error response with the `request_id` they send. Invalid input returns 422 without echoing the submitted values. `AppError`, `HTTPException`, validation and unhandled errors all use the `api-design` error shape (see `references/project-structure.md`). Never enable `debug=True` in production.
 
 ## Auth
 
-```python
-# app/core/security.py
-from collections.abc import Callable
-from typing import Annotated
-
-import jwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-
-bearer = HTTPBearer()
-
-
-def make_current_user_id(secret: str) -> Callable[..., str]:
-    def current_user_id(
-        credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
-    ) -> str:
-        try:
-            payload = jwt.decode(
-                credentials.credentials,
-                secret,
-                algorithms=["HS256"],
-                options={"require": ["exp", "sub"]},
-            )
-        except jwt.InvalidTokenError as err:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token") from err
-        return str(payload["sub"])
-
-    return current_user_id
-```
-
+- `current_user_id` in `app/core/security.py` (`references/project-structure.md`) verifies the token. Add `issuer` and `audience` checks when you set them.
+- Put `dependencies=[Depends(current_user_id)]` on every router that is not deliberately public.
 - `uv add pyjwt argon2-cffi`; hash passwords with `argon2.PasswordHasher`.
 - Argon2 is CPU-bound: call it from a `def` route or `asyncio.to_thread`.
 - Check ownership of the specific record in the service.

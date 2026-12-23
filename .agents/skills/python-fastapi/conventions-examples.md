@@ -9,6 +9,8 @@ uv add --dev import-linter
 
 Every folder under `app/` has an empty `__init__.py`.
 
+A browser app sends `x-auth-transport: cookie` to the auth routes. The refresh token then travels only in an `HttpOnly`, `SameSite=Strict` cookie, so the web app and the API must be on the same site. Mobile apps send and receive it in the body.
+
 Add to `pyproject.toml`, and run `uv run lint-imports` in CI and before finishing. It fails when a layer imports from a layer above it.
 
 ```toml
@@ -37,6 +39,7 @@ class Settings(BaseSettings):
     mongodb_uri: str
     mongodb_db_name: str
     jwt_secret: str = Field(min_length=32)
+    cookie_secure: bool = True
 
 
 @lru_cache
@@ -144,6 +147,8 @@ CurrentUserId = Annotated[PydanticObjectId, Depends(current_user_id)]
 
 ```python
 # app/utils/errors.py
+import logging
+import re
 from http import HTTPStatus
 from typing import Any, Literal
 from uuid import uuid4
@@ -153,6 +158,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
+
+logger = logging.getLogger(__name__)
+REQUEST_ID = re.compile(r"[\w-]{1,128}")
 
 
 class ErrorDetail(BaseModel):
@@ -184,13 +192,23 @@ def error_response(
     message: str,
     details: list[dict[str, str]] | None = None,
     headers: dict[str, str] | None = None,
+    exc: Exception | None = None,
 ) -> JSONResponse:
-    error = {
-        "code": code,
-        "message": message,
-        "details": details or [],
-        "request_id": request.headers.get("x-request-id") or str(uuid4()),
-    }
+    sent = request.headers.get("x-request-id", "")
+    request_id = sent if REQUEST_ID.fullmatch(sent) else str(uuid4())
+    # The same id goes to the log, so a reported error can be found there.
+    logger.log(
+        logging.ERROR if status >= 500 else logging.WARNING,
+        "%s %s -> %s %s request_id=%s",
+        request.method,
+        request.url.path,
+        status,
+        code,
+        request_id,
+        exc_info=exc,
+    )
+    error = {"code": code, "message": message, "details": details or [], "request_id": request_id}
+    headers = {**(headers or {}), "x-request-id": request_id}
     return JSONResponse({"success": False, "error": error}, status, headers=headers)
 
 
@@ -211,15 +229,77 @@ async def validation_error_handler(request: Request, exc: Exception) -> JSONResp
     return error_response(request, 422, "VALIDATION_FAILED", "Invalid request", details)
 
 
-async def unhandled_error_handler(request: Request, _: Exception) -> JSONResponse:
-    # The server still logs the traceback. The client gets no internals.
-    return error_response(request, 500, "INTERNAL_SERVER_ERROR", "Something went wrong")
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # The traceback goes to the log. The client gets no internals.
+    message = "Something went wrong"
+    return error_response(request, 500, "INTERNAL_SERVER_ERROR", message, exc=exc)
 
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unhandled_error_handler)
+```
+
+```python
+# app/utils/cookies.py
+from typing import Annotated
+
+from fastapi import Cookie, Depends, Header, Request, Response
+
+from app.models.auth import RefreshIn, TokenPair
+from app.utils.responses import Success
+from app.utils.security import REFRESH_TTL
+from app.utils.settings import Settings, get_settings
+
+COOKIE = "refresh_token"
+
+
+class Transport:
+    """Where the refresh token travels: a cookie for browsers, the body for everything else."""
+
+    def __init__(
+        self,
+        request: Request,
+        response: Response,
+        settings: Annotated[Settings, Depends(get_settings)],
+        x_auth_transport: Annotated[str | None, Header()] = None,
+        refresh_token: Annotated[str | None, Cookie()] = None,
+    ) -> None:
+        # The cookie counts only with this header, which another site cannot send.
+        self._browser = x_auth_transport == "cookie"
+        self._cookie = refresh_token
+        self._response = response
+        self._path = request.url.path.rsplit("/", 1)[0]  # the auth routes and nowhere else
+        self._secure = settings.cookie_secure
+
+    def received(self, data: RefreshIn | None) -> str:
+        token = self._cookie if self._browser else data.refresh_token if data else None
+        return token or ""  # an empty token matches nothing
+
+    def send(self, tokens: TokenPair) -> Success[TokenPair]:
+        self._response.headers["cache-control"] = "no-store"
+        if self._browser and tokens.refresh_token:
+            self._response.set_cookie(
+                COOKIE,
+                tokens.refresh_token,
+                max_age=int(REFRESH_TTL.total_seconds()),
+                path=self._path,
+                secure=self._secure,
+                httponly=True,
+                samesite="strict",
+            )
+            tokens = tokens.model_copy(update={"refresh_token": None})
+        return Success(data=tokens)
+
+    def clear(self) -> None:
+        if self._browser:
+            self._response.delete_cookie(
+                COOKIE, path=self._path, secure=self._secure, httponly=True, samesite="strict"
+            )
+
+
+Tokens = Annotated[Transport, Depends()]
 ```
 
 ```python
@@ -392,12 +472,12 @@ class LoginIn(BaseModel):
 class RefreshIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    refresh_token: str = Field(max_length=200)
+    refresh_token: str | None = Field(default=None, max_length=200)
 
 
 class TokenPair(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: str | None = None  # left out when it travels in the cookie
 ```
 
 ## Methods
@@ -593,7 +673,7 @@ async def delete_order(order_id: PydanticObjectId, owner_id: PydanticObjectId) -
 from fastapi import HTTPException, status
 
 from app.methods import auth as auth_methods
-from app.models.auth import LoginIn, RefreshIn, RegisterIn, TokenPair
+from app.models.auth import LoginIn, RegisterIn, TokenPair
 
 
 async def register(data: RegisterIn) -> TokenPair:
@@ -610,15 +690,15 @@ async def login(data: LoginIn) -> TokenPair:
     return tokens
 
 
-async def refresh(data: RefreshIn) -> TokenPair:
-    tokens = await auth_methods.refresh(data.refresh_token)
+async def refresh(token: str) -> TokenPair:
+    tokens = await auth_methods.refresh(token)
     if tokens is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in again")
     return tokens
 
 
-async def logout(data: RefreshIn) -> None:
-    await auth_methods.logout(data.refresh_token)
+async def logout(token: str) -> None:
+    await auth_methods.logout(token)
 ```
 
 ## Routes and app
@@ -695,6 +775,7 @@ from fastapi import APIRouter, status
 
 from app.controllers import auth as auth_controller
 from app.models.auth import LoginIn, RefreshIn, RegisterIn, TokenPair
+from app.utils.cookies import Tokens
 from app.utils.errors import error_responses
 from app.utils.responses import Success
 
@@ -702,24 +783,30 @@ from app.utils.responses import Success
 router = APIRouter(prefix="/auth", tags=["auth"], responses=error_responses(422))
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED, responses=error_responses(409))
-async def register(data: RegisterIn) -> Success[TokenPair]:
-    return Success(data=await auth_controller.register(data))
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    responses=error_responses(409),
+    response_model_exclude_none=True,
+)
+async def register(data: RegisterIn, tokens: Tokens) -> Success[TokenPair]:
+    return tokens.send(await auth_controller.register(data))
 
 
-@router.post("/login", responses=error_responses(401))
-async def login(data: LoginIn) -> Success[TokenPair]:
-    return Success(data=await auth_controller.login(data))
+@router.post("/login", responses=error_responses(401), response_model_exclude_none=True)
+async def login(data: LoginIn, tokens: Tokens) -> Success[TokenPair]:
+    return tokens.send(await auth_controller.login(data))
 
 
-@router.post("/refresh", responses=error_responses(401))
-async def refresh(data: RefreshIn) -> Success[TokenPair]:
-    return Success(data=await auth_controller.refresh(data))
+@router.post("/refresh", responses=error_responses(401), response_model_exclude_none=True)
+async def refresh(tokens: Tokens, data: RefreshIn | None = None) -> Success[TokenPair]:
+    return tokens.send(await auth_controller.refresh(tokens.received(data)))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(data: RefreshIn) -> None:
-    await auth_controller.logout(data)
+async def logout(tokens: Tokens, data: RefreshIn | None = None) -> None:
+    await auth_controller.logout(tokens.received(data))
+    tokens.clear()
 ```
 
 ```python
@@ -789,6 +876,45 @@ def user_id() -> PydanticObjectId:
 @pytest.fixture
 def auth_header(user_id: PydanticObjectId) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user_id)}"}
+```
+
+```python
+# tests/test_auth.py
+import pytest
+from httpx import AsyncClient
+
+from app.methods import auth as auth_methods
+from app.models.auth import TokenPair
+
+BROWSER = {"x-auth-transport": "cookie"}
+
+
+async def test_browser_token_stays_in_a_cookie(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    received: list[str] = []
+
+    async def login(*_: str) -> TokenPair:
+        return TokenPair(access_token="a1", refresh_token="r1")
+
+    async def refresh(token: str) -> TokenPair:
+        received.append(token)
+        return TokenPair(access_token="a2", refresh_token="r2")
+
+    monkeypatch.setattr(auth_methods, "login", login)
+    monkeypatch.setattr(auth_methods, "refresh", refresh)
+    account = {"email": "ada@example.com", "password": "correct horse battery"}
+
+    response = await client.post("/auth/login", json=account, headers=BROWSER)
+    header = response.headers["set-cookie"]
+    assert header.startswith("refresh_token=r1;")
+    assert "HttpOnly" in header and "Path=/api/v1/auth" in header and "SameSite=strict" in header
+    assert response.json()["data"] == {"access_token": "a1"}
+
+    cookie = {"cookie": "refresh_token=r1"}
+    await client.post("/auth/refresh", headers=cookie)  # what another site can send
+    await client.post("/auth/refresh", headers={**cookie, **BROWSER})
+    assert received == ["", "r1"]
 ```
 
 ```python
@@ -897,7 +1023,10 @@ async def test_page_size_is_capped(client: AsyncClient, auth_header: dict[str, s
 
 
 async def test_unexpected_errors_share_the_shape(
-    client: AsyncClient, auth_header: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    auth_header: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def fail(*_: Any) -> Any:
         raise RuntimeError("connection string and other internals")
@@ -912,6 +1041,9 @@ async def test_unexpected_errors_share_the_shape(
     assert body["error"]["code"] == "INTERNAL_SERVER_ERROR"
     assert body["error"]["message"] == "Something went wrong"
     assert "internals" not in response.text
+    # The client gets the id that the log line carries, next to the traceback.
+    assert f"request_id={body['error']['request_id']}" in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 async def test_errors_are_documented(client: AsyncClient) -> None:

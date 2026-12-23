@@ -22,28 +22,33 @@ import { type PageQuery, Paginated } from "../common/pagination.js";
 import type { CreateOrderDto } from "./dto/create-order.dto.js";
 import type { Order } from "./order.model.js";
 
+// The owner stays on the server.
+const toOrder = ({ id, productId, quantity }: Order): Order => ({ id, productId, quantity });
+
 @Injectable()
 export class OrdersMethods {
   // Replace with the model injected through the constructor.
-  private readonly orders = new Map<string, Order>();
+  private readonly orders = new Map<string, Order & { ownerId: string }>();
 
-  create(dto: CreateOrderDto): Order {
+  create(dto: CreateOrderDto, ownerId: string): Order {
     const order = { id: randomUUID(), ...dto };
-    this.orders.set(order.id, order);
+    this.orders.set(order.id, { ...order, ownerId });
     return order;
   }
 
   /** Newest first. Let the database sort, skip and limit. */
-  findAll({ page, limit }: PageQuery): Paginated<Order> {
-    const all = [...this.orders.values()].reverse();
+  findAll({ page, limit }: PageQuery, ownerId: string): Paginated<Order> {
+    const owned = [...this.orders.values()].filter((order) => order.ownerId === ownerId).reverse();
     const start = (page - 1) * limit;
-    return new Paginated(all.slice(start, start + limit), { page, limit, total: all.length });
+    const items = owned.slice(start, start + limit).map(toOrder);
+    return new Paginated(items, { page, limit, total: owned.length });
   }
 
-  findOne(id: string): Order {
+  findOne(id: string, ownerId: string): Order {
     const order = this.orders.get(id);
-    if (!order) throw new NotFoundException("Order not found");
-    return order;
+    // Someone else's order is reported as missing, so ids reveal nothing.
+    if (!order || order.ownerId !== ownerId) throw new NotFoundException("Order not found");
+    return toOrder(order);
   }
 }
 ```
@@ -51,7 +56,8 @@ export class OrdersMethods {
 ```ts
 // src/orders/orders.controller.ts
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
-import { z } from "zod";
+import { CurrentUserId } from "../common/current-user.decorator.js";
+import { idSchema } from "../common/id.js";
 import { type PageQuery, pageQuerySchema } from "../common/pagination.js";
 import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.dto.js";
 import { OrdersMethods } from "./orders.methods.js";
@@ -61,18 +67,18 @@ export class OrdersController {
   constructor(private readonly orders: OrdersMethods) {}
 
   @Post()
-  create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto) {
-    return this.orders.create(dto);
+  create(@Body({ schema: createOrderSchema }) dto: CreateOrderDto, @CurrentUserId() userId: string) {
+    return this.orders.create(dto, userId);
   }
 
   @Get()
-  findAll(@Query({ schema: pageQuerySchema }) query: PageQuery) {
-    return this.orders.findAll(query);
+  findAll(@Query({ schema: pageQuerySchema }) query: PageQuery, @CurrentUserId() userId: string) {
+    return this.orders.findAll(query, userId);
   }
 
   @Get(":id")
-  findOne(@Param("id", { schema: z.uuid() }) id: string) {
-    return this.orders.findOne(id);
+  findOne(@Param("id", { schema: idSchema }) id: string, @CurrentUserId() userId: string) {
+    return this.orders.findOne(id, userId);
   }
 }
 ```
@@ -109,10 +115,10 @@ describe("OrdersController", () => {
     controller = moduleRef.get(OrdersController);
   });
 
-  it("passes the page on to the methods", () => {
-    controller.findAll({ page: 2, limit: 10 });
+  it("passes the page and the caller on to the methods", () => {
+    controller.findAll({ page: 2, limit: 10 }, "user-1");
 
-    expect(methods.findAll).toHaveBeenCalledWith({ page: 2, limit: 10 });
+    expect(methods.findAll).toHaveBeenCalledWith({ page: 2, limit: 10 }, "user-1");
   });
 });
 ```

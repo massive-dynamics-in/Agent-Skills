@@ -185,6 +185,19 @@ async def main() -> None:
         assert await listed(headers) == (["Chair"], 1)
         assert len(data["orders"]) == 2, "a soft delete keeps the document"
 
+        browser = {"x-auth-transport": "cookie"}
+        response = await client.post("/auth/login", json=account, headers=browser)
+        assert response.status_code == 200 and "refresh_token" not in response.json()["data"]
+        cookie = {"cookie": response.headers["set-cookie"].split(";")[0]}
+        assert (await client.post("/auth/refresh", headers=cookie)).status_code == 401
+        renewed = await client.post("/auth/refresh", headers={**cookie, **browser})
+        assert renewed.status_code == 200
+        cookie = {"cookie": renewed.headers["set-cookie"].split(";")[0]}
+        ended = await client.post("/auth/logout", headers={**cookie, **browser})
+        assert ended.status_code == 204 and "Max-Age=0" in ended.headers["set-cookie"]
+        after = await client.post("/auth/refresh", headers={**cookie, **browser})
+        assert after.status_code == 401
+
         again = await post("/auth/login", account, 200)
         last = {"refresh_token": again["data"]["refresh_token"]}
         await post("/auth/logout", last, 204)

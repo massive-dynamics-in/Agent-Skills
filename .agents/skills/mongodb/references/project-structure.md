@@ -39,6 +39,18 @@ export const disconnectDb = () => mongoose.disconnect();
 - Mongoose's `sanitizeFilter` option is an extra safety net, but do not enable it with a soft delete plugin: it rewrites the plugin's `$ne` filter and every query fails with `CastError`.
 - In production create indexes through migrations, not `autoIndex`.
 
+## Ids in requests
+
+An ObjectId is not a UUID, so validate ids with this wherever a framework example has its own id schema.
+
+```ts
+// src/schemas/id.ts
+import { z } from "zod";
+
+/** A MongoDB ObjectId in a path, query or body. */
+export const idSchema = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
+```
+
 ## Model
 
 ```ts

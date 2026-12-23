@@ -165,6 +165,30 @@ function checkNextPwa(app) {
 
 // ---------- setup shared by two targets ----------
 
+/** "auth.methods.ts (class AuthMethods) in place of auth.service.ts", as the NestJS conventions say. */
+function authToMethods(app) {
+  const file = (name) => join(app, "src/auth", name);
+  for (const name of ["auth.service.ts", "auth.controller.ts", "auth.module.ts"]) {
+    const text = readFileSync(file(name), "utf8").replaceAll("AuthService", "AuthMethods").replaceAll("auth.service.js", "auth.methods.js");
+    writeFileSync(file(name.replace("service", "methods")), text);
+  }
+  rmSync(file("auth.service.ts"));
+}
+
+/** The changes react/conventions-examples.md lists for the sign-in code. */
+function moveSessionToServices(app) {
+  const src = join(app, "src");
+  for (const name of ["session.ts", "session.test.ts"]) {
+    write(app, `src/services/${name}`, readFileSync(join(src, "lib", name), "utf8").replaceAll('from "./api"', 'from "./http"'));
+    rmSync(join(src, "lib", name));
+  }
+  const imports = [['"@/lib/session"', '"@/services/session"'], ['"./lib/session"', '"./services/session"'], ['"@/lib/api"', '"@/services/http"'], ['"../api"', '"@/services/auth.service"']];
+  for (const file of ["router.tsx", "features/auth/components/LoginForm.tsx", "features/auth/components/SignOutButton.tsx"]) {
+    const text = readFileSync(join(src, file), "utf8");
+    writeFileSync(join(src, file), imports.reduce((result, [from, to]) => result.replaceAll(from, to), text));
+  }
+}
+
 /** A project with the Express setup commands run, before any code is written. */
 function expressProject(work) {
   const app = join(work, "app");
@@ -218,18 +242,17 @@ const targets = {
         ...["project-structure", "best-practices", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`),
         ...["project-structure", "best-practices", "testing", "auth"].map((n) => `nodejs-express/references/${n}.md`),
       ]);
-      // "Wiring" in auth.md
+      // "Add JWT_SECRET" in project-structure.md, then "Wiring" in auth.md.
       edit(app, "src/config/env.ts", "const schema = z.object({", "const schema = z.object({\n  JWT_SECRET: z.string().min(32),");
-      edit(app, "src/routes/index.ts", 'import { usersRouter } from "./users.js";', [
-        'import { env } from "../config/env.js";',
+      edit(app, "vitest.config.ts", 'LOG_LEVEL: "silent"', 'LOG_LEVEL: "silent", JWT_SECRET: "test-secret-that-is-at-least-32-bytes"');
+      edit(app, "src/routes/index.ts", 'import { ordersRouter } from "./orders.js";', [
         'import { createAuthService, createMemoryAuthStore } from "../services/auth.js";',
         'import { createAuthRouter } from "./auth.js";',
-        'import { usersRouter } from "./users.js";',
+        'import { ordersRouter } from "./orders.js";',
       ].join("\n"));
-      appendFileSync(join(app, "src/routes/index.ts"), block("nodejs-express/references/auth.md", /^const secret = /));
-      edit(app, "vitest.config.ts", 'LOG_LEVEL: "silent"', 'LOG_LEVEL: "silent", JWT_SECRET: "test-secret-that-is-at-least-32-bytes"');
+      appendFileSync(join(app, "src/routes/index.ts"), block("nodejs-express/references/auth.md", /^apiRouter\.use\("\/auth"/));
       nodeChecks(app);
-      mustFail(app, "src/services/probe.ts", 'export * from "../controllers/users.js";\n', "npx eslint src/services/probe.ts", "no-restricted-imports");
+      mustFail(app, "src/services/probe.ts", 'export * from "../controllers/orders.js";\n', "npx eslint src/services/probe.ts", "no-restricted-imports");
       dockerBuild(app, block("devops/references/docker.md", /dist\/server\.js/), "node");
     },
   },
@@ -248,6 +271,9 @@ const targets = {
         "src/middlewares/authenticate.ts",
         "src/middlewares/error-handler.ts",
         "src/utils/response.ts",
+        "src/utils/request-id.ts",
+        "src/utils/refresh-cookie.ts",
+        "src/schemas/id.ts",
         "src/schemas/pagination.ts",
         "src/schemas/auth.ts",
       ]);
@@ -268,9 +294,10 @@ const targets = {
       run(app, "git init -q");
       runAll(app, commands("nodejs-nestjs/references/project-structure.md"));
       runAll(app, commands("nodejs-nestjs/references/best-practices.md"));
+      runAll(app, commands("nodejs-nestjs/references/auth.md"));
       runAll(app, hookCommands());
       run(app, "npx nest g resource orders --no-spec --type rest --no-crud");
-      extract(app, ["project-structure", "best-practices", "testing"].map((n) => `nodejs-nestjs/references/${n}.md`), ["src/app.module.ts"]);
+      extract(app, ["project-structure", "best-practices", "testing", "auth"].map((n) => `nodejs-nestjs/references/${n}.md`), ["src/app.module.ts"]);
       // Merge into the generated module, as the skill says, and drop the starter's "Hello World".
       for (const file of ["src/app.controller.ts", "src/app.service.ts", "src/app.controller.spec.ts", "test/app.e2e-spec.ts"]) {
         rmSync(join(app, file), { force: true });
@@ -281,17 +308,27 @@ const targets = {
         .replace(/\s*controllers: \[AppController\],/, "")
         .replace(/providers: \[AppService\]/, "providers: []"));
       edit(app, "src/app.module.ts", "@Module({", [
-        "import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';",
+        "import { ConfigModule, ConfigService } from '@nestjs/config';",
+        "import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';",
+        "import { JwtAuthGuard, jwtSecretProvider } from './common/jwt-auth.guard.js';",
         "import { ApiExceptionFilter } from './common/api-exception.filter.js';",
         "import { EnvelopeInterceptor } from './common/envelope.interceptor.js';",
         "import { validationPipe } from './common/validation.pipe.js';",
+        "import { envSchema } from './config/env.js';",
+        "import { HealthController } from './health/health.controller.js';",
+        "import { AuthModule } from './auth/auth.module.js';",
         "",
         "@Module({",
       ].join("\n"));
-      edit(app, "src/app.module.ts", "providers: [", "providers: [{ provide: APP_PIPE, useValue: validationPipe }, { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor }, { provide: APP_FILTER, useClass: ApiExceptionFilter }, ");
+      edit(app, "src/app.module.ts", "imports: [", "imports: [ConfigModule.forRoot({ isGlobal: true, validate: (raw) => envSchema.parse(raw) }), AuthModule, ");
+      edit(app, "src/app.module.ts", "providers: [", "controllers: [HealthController], providers: [jwtSecretProvider, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_PIPE, useValue: validationPipe }, { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor }, { provide: APP_FILTER, useClass: ApiExceptionFilter }, ");
+      edit(app, "src/app.module.ts", "import { ConfigModule, ConfigService }", "import { ConfigModule }");
+      // "In the generated main.ts" in project-structure.md.
+      edit(app, "src/main.ts", "await app.listen(", `${block("nodejs-nestjs/references/project-structure.md", /^\/\/ in main\.ts/).replace("// in main.ts\n", "")}  await app.listen(`);
+      edit(app, "src/main.ts", "async function bootstrap", "import { configureApp } from './common/configure-app.js';\n\nasync function bootstrap");
 
       // The guard and filter, registered in a probe module.
-      const probe = (extra, path) => `
+      write(app, "test/guard.e2e-spec.ts", `
 import { Controller, Get, type INestApplication } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
@@ -302,7 +339,6 @@ import { ApiExceptionFilter } from "../src/common/api-exception.filter.js";
 import { EnvelopeInterceptor } from "../src/common/envelope.interceptor.js";
 import { JWT_SECRET, JwtAuthGuard } from "../src/common/jwt-auth.guard.js";
 import { Public } from "../src/common/public.decorator.js";
-${extra}
 const secret = new TextEncoder().encode("test-secret-that-is-at-least-32-bytes");
 
 @Controller()
@@ -323,21 +359,19 @@ beforeAll(async () => {
     ],
   }).compile();
   app = moduleRef.createNestApplication();
-  ${path ? "configureApp(app);" : ""}
   await app.init();
 });
 afterAll(() => app.close());
 
 it("lets public routes through and guards the rest", async () => {
-  const open = await request(app.getHttpServer()).get("${path}/open").expect(200);
-  const closed = await request(app.getHttpServer()).get("${path}/closed").expect(401);
+  const open = await request(app.getHttpServer()).get("/open").expect(200);
+  const closed = await request(app.getHttpServer()).get("/closed").expect(401);
   expect(closed.body).toMatchObject({ success: false, error: { code: "UNAUTHORIZED", requestId: expect.any(String) } });
   expect(open.body).toEqual({ success: true, data: { ok: true }, meta: {} });
   const token = await new SignJWT().setProtectedHeader({ alg: "HS256" }).setSubject("u1").sign(secret);
-  await request(app.getHttpServer()).get("${path}/closed").auth(token, { type: "bearer" }).expect(200);
+  await request(app.getHttpServer()).get("/closed").auth(token, { type: "bearer" }).expect(200);
 });
-`;
-      write(app, "test/guard.e2e-spec.ts", probe("", ""));
+`);
       addOxlintOverrides(app, "nodejs-nestjs/references/project-structure.md");
       nodeChecks(app);
       run(app, "npm run test:e2e");
@@ -348,10 +382,7 @@ it("lets public routes through and guards the rest", async () => {
         rmSync(join(app, "src/orders/orders.service.ts"));
         rmSync(join(app, "src/orders/orders.controller.spec.ts"), { force: true });
         extract(app, ["nodejs-nestjs/conventions.md", "nodejs-nestjs/conventions-examples.md"]);
-        write(app, "test/guard.e2e-spec.ts", probe(
-          'import { configureApp } from "../src/configure-app.js";',
-          "/api/v1",
-        ));
+        authToMethods(app);
         nodeChecks(app);
         run(app, "npm run test:e2e");
         mustFail(app, "src/orders/probe.methods.ts", 'export * from "./orders.controller.js";\n', "npx oxlint src/orders/probe.methods.ts", "no-restricted-imports");
@@ -383,8 +414,8 @@ it("lets public routes through and guards the rest", async () => {
       rmSync(join(app, "src/App.tsx"));
       rmSync(join(app, "src/App.css"), { force: true });
       extract(app, [
-        ...["project-structure", "best-practices", "testing"].map((n) => `react-vite/references/${n}.md`),
-        ...["coding-style", "best-practices", "i18n", "testing"].map((n) => `react/references/${n}.md`),
+        ...["project-structure", "best-practices", "testing", "auth"].map((n) => `react-vite/references/${n}.md`),
+        ...["coding-style", "best-practices", "i18n", "testing", "auth"].map((n) => `react/references/${n}.md`),
       ]);
       write(app, "src/layouts/AppLayout.tsx", "export function AppLayout() {\n  return null;\n}\n");
       write(app, "src/pages/HomePage.tsx", "export function HomePage() {\n  return null;\n}\n");
@@ -420,9 +451,9 @@ it("lets public routes through and guards the rest", async () => {
       if (!scaffold) throw new Error("react/conventions.md: no command to scaffold with");
       run(work, scaffold.trim());
       const app = join(work, "my-app");
-      // conventions.md says init leaves a repository with one commit, to delete inside another one.
-      const commits = run(app, "git log --oneline").trim().split("\n");
-      if (commits.length !== 1) throw new Error(`Expected only the scaffold commit:\n${commits.join("\n")}`);
+      // conventions.md says init leaves its own repository: one commit, or none when git has no identity.
+      const commits = run(app, "git rev-list --all --count").trim();
+      if (commits !== "0" && commits !== "1") throw new Error(`Expected at most the scaffold commit, found ${commits}`);
       rmSync(join(app, ".git"), { recursive: true });
       run(app, "git init -q");
 
@@ -439,16 +470,17 @@ it("lets public routes through and guards the rest", async () => {
 
       rmSync(join(app, "src/App.tsx"));
       // "Keep the generated vite.config.ts" and add the proxy.
-      extract(app, ["project-structure", "best-practices", "testing"].map((n) => `react-vite/references/${n}.md`), ["vite.config.ts"]);
+      extract(app, ["project-structure", "best-practices", "testing", "auth"].map((n) => `react-vite/references/${n}.md`), ["vite.config.ts"]);
       const pwa = /^ {4}VitePWA\(\{[\s\S]*?^ {4}\}\),/m.exec(md("react-vite/references/project-structure.md"))?.[0];
       if (!pwa) throw new Error("react-vite: no VitePWA plugin in vite.config.ts");
       edit(app, "vite.config.ts", "plugins: [react(), tailwindcss()],", `plugins: [\n    react(),\n    tailwindcss(),\n${pwa}\n  ],\n  server: { proxy: { "/api": "http://localhost:3000" } },`);
       edit(app, "vite.config.ts", 'import { defineConfig } from "vite"', 'import { defineConfig } from "vite"\nimport { VitePWA } from "vite-plugin-pwa"');
       pwaIcons(app);
-      extract(app, ["coding-style", "best-practices", "i18n", "testing"].map((n) => `react/references/${n}.md`));
+      extract(app, ["coding-style", "best-practices", "i18n", "testing", "auth"].map((n) => `react/references/${n}.md`));
       extract(app, ["react/conventions-examples.md"]);
+      moveSessionToServices(app);
       // The files conventions-examples.md replaces.
-      for (const file of ["lib/api.ts", "lib/api.test.ts", "features/orders/api.ts", "features/orders/hooks/useOrders.ts", "features/orders/components/OrderList.tsx"]) {
+      for (const file of ["lib/api.ts", "lib/api.test.ts", "features/auth/api.ts", "features/orders/api.ts", "features/orders/hooks/useOrders.ts", "features/orders/components/OrderList.tsx"]) {
         rmSync(join(app, "src", file));
       }
       edit(app, "src/components/ui/sonner.tsx", 'from "next-themes"', 'from "@/components/theme-provider"');
@@ -500,6 +532,7 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, commands("react-nextjs/references/testing.md"));
       runAll(app, commands("react-nextjs/references/best-practices.md", "Calling APIs"));
       runAll(app, commands("react-nextjs/references/pwa.md"));
+      runAll(app, commands("react-nextjs/references/auth.md"));
       runAll(app, hookCommands());
       // "Icons" in pwa.md: one of the template's SVGs stands in for the logo.
       run(app, `cp public/${readdirSync(join(app, "public")).find((name) => name.endsWith(".svg"))} public/logo.svg`);
@@ -508,9 +541,9 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, icons.map(([command]) => command));
       rmSync(join(app, "src/app/layout.tsx"));
       rmSync(join(app, "src/app/page.tsx"));
-      extract(app, ["project-structure", "i18n", "best-practices", "testing", "pwa"].map((n) => `react-nextjs/references/${n}.md`));
-      // Placeholders for what the skill leaves to the project.
-      write(app, "src/lib/auth.ts", 'export async function requireUser() {\n  return { id: "u1" };\n}\n');
+      // auth.md comes after i18n.md, whose proxy.ts it replaces.
+      extract(app, ["project-structure", "i18n", "auth", "best-practices", "testing", "pwa"].map((n) => `react-nextjs/references/${n}.md`));
+      // A placeholder for what the skill leaves to the project.
       write(app, "src/app/[locale]/page.tsx", 'import { useTranslations } from "next-intl";\n\nexport default function Home() {\n  const t = useTranslations();\n  return <h1>{t("app_name")}</h1>;\n}\n');
       edit(app, "eslint.config.mjs", "const eslintConfig", [
         'import prettier from "eslint-config-prettier/flat";',
@@ -541,15 +574,16 @@ it("lets public routes through and guards the rest", async () => {
       appendFileSync(join(app, "pyproject.toml"), `\n${block("python-fastapi/references/project-structure.md", /^\[tool\.ruff\]/)}`);
       extract(app, ["project-structure", "database", "best-practices", "testing", "auth"].map((n) => `python-fastapi/references/${n}.md`));
       addInitFiles(app);
+      // database.md adds the connection to Settings.
+      const connection = block("python-fastapi/references/database.md", /^# add to class Settings/);
+      edit(app, "app/core/config.py", "    jwt_secret: str", `${connection.slice(connection.indexOf("\n") + 1)}    jwt_secret: str`);
       // "Wiring" in auth.md
-      edit(app, "app/core/config.py", "mongodb_db_name: str", "mongodb_db_name: str\n    jwt_secret: str = Field(min_length=32)");
-      edit(app, "app/core/config.py", "from functools import lru_cache\n\n", "from functools import lru_cache\n\nfrom pydantic import Field\n");
       edit(app, "app/main.py", "    yield\n", "    app.state.auth_service = AuthService(MemoryAuthStore(), get_settings().jwt_secret)\n    yield\n");
-      edit(app, "app/main.py", '    app.include_router(users_router, prefix="/api/v1")\n', '    app.include_router(users_router, prefix="/api/v1")\n    app.include_router(auth_router, prefix="/api/v1")\n');
+      edit(app, "app/main.py", '    app.include_router(orders_router, prefix="/api/v1")\n', '    app.include_router(orders_router, prefix="/api/v1")\n    app.include_router(auth_router, prefix="/api/v1")\n');
       edit(app, "app/main.py", "from app.core.errors", "from app.auth.router import router as auth_router\nfrom app.auth.service import AuthService, MemoryAuthStore\nfrom app.core.config import get_settings\nfrom app.core.errors");
-      edit(app, "pyproject.toml", 'containers = ["app.products", "app.users"]', 'containers = ["app.products", "app.users", "app.auth"]');
+      edit(app, "pyproject.toml", 'containers = ["app.products", "app.orders"]', 'containers = ["app.products", "app.orders", "app.auth"]');
       pythonChecks(app);
-      mustFail(app, "app/users/models.py", `${readFileSync(join(app, "app/users/models.py"), "utf8")}\nfrom app.users import router  # noqa\n`, "uv run lint-imports", "BROKEN");
+      mustFail(app, "app/orders/models.py", `${readFileSync(join(app, "app/orders/models.py"), "utf8")}\nfrom app.orders import router  # noqa\n`, "uv run lint-imports", "BROKEN");
       run(app, 'uv run python -c "import app.core.mongo, app.core.database"');
       dockerBuild(app, block("devops/references/docker.md", /app\.main:app/), "python");
     },
@@ -589,10 +623,11 @@ it("lets public routes through and guards the rest", async () => {
   mongodb: {
     needs: ["mongodb"],
     check(app) {
-      runAll(app, ["npm init -y", "npm pkg set type=module", "npm install mongoose mongoose-delete", "npm install -D typescript@~6.0 @types/node@24"]);
+      runAll(app, ["npm init -y", "npm pkg set type=module", "npm install mongoose mongoose-delete zod", "npm install -D typescript@~6.0 @types/node@24 vitest"]);
       extract(app, ["mongodb/references/project-structure.md", "mongodb/references/testing.md"]);
       write(app, "tsconfig.json", JSON.stringify({ compilerOptions: { strict: true, module: "nodenext", target: "es2024", noEmit: true, skipLibCheck: true, types: ["node"] }, include: ["src", "tests"] }));
       run(app, "npx tsc");
+      run(app, "npx vitest run tests/unit");
       // Soft delete must survive the recommended global settings. The query is cast, never sent.
       const settings = md("mongodb/references/project-structure.md").match(/mongoose\.set\(.+\);/g) ?? [];
       write(app, "soft-delete.mjs", `
@@ -619,7 +654,8 @@ if (query.error()) throw query.error();
       rmSync(join(app, "lib/main.dart"));
       rmSync(join(app, "test/widget_test.dart"));
       // The pubspec.yaml block is a fragment, applied below.
-      extract(app, ["project-structure", "i18n", "testing"].map((n) => `flutter/references/${n}.md`), ["pubspec.yaml"]);
+      // auth.md comes last: it replaces files of the other two.
+      extract(app, ["project-structure", "i18n", "testing", "auth"].map((n) => `flutter/references/${n}.md`), ["pubspec.yaml"]);
       write(app, "l10n.yaml", block("flutter/references/i18n.md", /^# l10n\.yaml/));
       // i18n.md: needed on 3.50.0 and 3.50.1 only.
       if (/Flutter 3\.50\.[01] /.test(run(app, "flutter --version"))) {

@@ -15,7 +15,7 @@ const skills = readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.i
 const CONFIG = /^(\.[\w./-]+|[\w-]+(\.config)?\.(json|yaml|toml|conf|mjs|mts|ts))$/;
 const LAYOUTS = {
   flutter: { references: /^(lib\/(main\.dart$|(app|core|l10n)\/|features\/\w+\/(data|domain|presentation)\/)|(test|integration_test|pigeons|android|ios)\/)/ },
-  mongodb: { references: /^(src\/(config|models|repositories)\/|tests\/)/ },
+  mongodb: { references: /^(src\/(config|models|repositories|schemas)\/|tests\/)/ },
   nodejs: { references: /^(src\/(config|utils)\/|tests\/)/ },
   "nodejs-express": {
     references: /^(src\/((app|server)\.ts$|(config|controllers|middlewares|routes|schemas|services|utils)\/)|tests\/)/,

@@ -1,6 +1,6 @@
 ---
 name: react
-description: React UI development in TypeScript - components, hooks, state management, data fetching, forms, accessibility, performance and component testing. Use when building or reviewing any React component, hook, page, form, list or UI state, in Vite, Next.js or any other React setup.
+description: React UI development in TypeScript - components, hooks, state management, data fetching, forms, sign-in, accessibility, performance and component testing. Use when building or reviewing any React component, hook, page, form, list or UI state, in Vite, Next.js or any other React setup.
 ---
 
 # React
@@ -36,6 +36,7 @@ Read `references/project-structure.md` before creating a file. A layout in `conv
 | Components, hooks, coding style | `references/coding-style.md` |
 | State, data, forms, performance, accessibility | `references/best-practices.md` |
 | Translations (any task that shows text) | `references/i18n.md` |
+| Sign-in, tokens, session renewal | `references/auth.md` |
 | Component and hook tests | `references/testing.md` |
 
 ## Done means

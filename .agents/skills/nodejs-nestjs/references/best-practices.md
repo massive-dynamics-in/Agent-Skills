@@ -24,7 +24,7 @@ Register global ones with `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTE
 
 ## Configuration
 
-Use `@nestjs/config` with `ConfigModule.forRoot({ isGlobal: true, validationSchema })` (check the accepted schema type for your version) and inject `ConfigService`. No `process.env` in feature code.
+Use `@nestjs/config`, validate the environment at startup (`src/config/env.ts` in `references/project-structure.md`) and inject `ConfigService`. No `process.env` in feature code.
 
 ## Database
 
@@ -37,81 +37,9 @@ Throw `NotFoundException`, `ConflictException`, `ForbiddenException` and so on; 
 ## Security
 
 - Global authentication guard; mark public routes explicitly with a `@Public()` decorator.
-- `@nestjs/throttler` for rate limiting, `helmet`, a CORS allowlist, body size limits.
+- `helmet`, the CORS allowlist and the body limit are set up in `references/project-structure.md`; rate limit the auth routes with `@nestjs/throttler` (`references/auth.md`).
 - Object-level checks belong in the service.
-
-## Auth guard
-
-```bash
-npm install jose @nestjs/config
-```
-
-```ts
-// src/common/public.decorator.ts
-import { SetMetadata } from "@nestjs/common";
-
-export const IS_PUBLIC = "isPublic";
-export const Public = () => SetMetadata(IS_PUBLIC, true);
-```
-
-```ts
-// src/common/jwt-auth.guard.ts
-import {
-  type CanActivate,
-  type ExecutionContext,
-  Inject,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
-import { Reflector } from "@nestjs/core";
-import type { Request } from "express";
-import { jwtVerify } from "jose";
-import { IS_PUBLIC } from "./public.decorator.js";
-
-export const JWT_SECRET = Symbol("JWT_SECRET");
-export type AuthRequest = Request & { userId?: string };
-
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(
-    private readonly reflector: Reflector,
-    @Inject(JWT_SECRET) private readonly secret: Uint8Array,
-  ) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const targets = [context.getHandler(), context.getClass()];
-    if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
-
-    const request = context.switchToHttp().getRequest<AuthRequest>();
-    const [scheme, token] = request.headers.authorization?.split(" ") ?? [];
-    if (scheme !== "Bearer" || !token) throw new UnauthorizedException("Sign in required");
-
-    try {
-      const { payload } = await jwtVerify(token, this.secret, { algorithms: ["HS256"] });
-      if (!payload.sub) throw new Error("Token has no subject");
-      request.userId = payload.sub;
-    } catch {
-      throw new UnauthorizedException("Invalid or expired token");
-    }
-    return true;
-  }
-}
-```
-
-Register them as providers in `AppModule`:
-
-```ts
-ConfigModule.forRoot({ isGlobal: true }),   // in imports
-
-{
-  provide: JWT_SECRET,
-  inject: [ConfigService],
-  useFactory: (config: ConfigService) => new TextEncoder().encode(config.getOrThrow<string>("JWT_SECRET")),
-},
-{ provide: APP_GUARD, useClass: JwtAuthGuard },
-```
-
-Every route then needs a token unless marked `@Public()`, including the generated `/` and any health check. For signup, hashing and refresh token rotation, follow the `security` skill if present.
+- The guard, `@Public()` and `@CurrentUserId()` are in `references/project-structure.md`; signup, login and refresh in `references/auth.md`.
 
 ## Outbound calls
 
@@ -195,4 +123,4 @@ describe("RatesService", () => {
 
 ## Operations
 
-`app.enableShutdownHooks()`, health checks with `@nestjs/terminus`, structured logs with a request id, OpenAPI with `@nestjs/swagger`, queues with `@nestjs/bullmq`.
+Shutdown hooks and `/health` are set up already. For readiness checks use `@nestjs/terminus`, structured logs with a request id, OpenAPI with `@nestjs/swagger`, queues with `@nestjs/bullmq`.

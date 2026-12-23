@@ -2,10 +2,11 @@
 
 Companion to `conventions.md`. Users, authentication and a paginated order list, end to end.
 
-Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `middlewares/error-handler.ts`, `utils/response.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/shutdown.ts`, `schemas/pagination.ts`, and the auth schemas in `schemas/auth.ts`.
+Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `middlewares/error-handler.ts`, `utils/response.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/request-id.ts`, `utils/shutdown.ts`, `utils/refresh-cookie.ts`, `schemas/id.ts`, `schemas/pagination.ts`, and the auth schemas in `schemas/auth.ts`.
 
 ```bash
-npm install @node-rs/argon2 jose express-rate-limit
+npm install @node-rs/argon2 jose express-rate-limit cookie-parser
+npm install -D @types/cookie-parser
 ```
 
 ## Config and utilities
@@ -40,7 +41,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { SignJWT } from "jose";
 import { env } from "../config/env.js";
 
-export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const accessSecret = new TextEncoder().encode(env.JWT_SECRET);
 
 export const newRefreshToken = () => randomBytes(32).toString("base64url");
@@ -152,12 +152,13 @@ export const orderModel = {
 ```ts
 // src/schemas/user.ts
 import { z } from "zod";
+import { idSchema } from "./id.js";
 
 export const createUserSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
   email: z.string().trim().toLowerCase().pipe(z.email()),
 });
-export const userParamsSchema = z.object({ id: z.uuid() });
+export const userParamsSchema = z.object({ id: idSchema });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UserParams = z.infer<typeof userParamsSchema>;
@@ -224,7 +225,8 @@ import { refreshTokenModel } from "../models/refresh-token.js";
 import { userModel } from "../models/user.js";
 import type { Credentials } from "../schemas/auth.js";
 import { AppError, conflict } from "../utils/errors.js";
-import { hashToken, newRefreshToken, REFRESH_TTL_MS, signAccessToken } from "../utils/tokens.js";
+import { REFRESH_TTL_MS } from "../utils/refresh-cookie.js";
+import { hashToken, newRefreshToken, signAccessToken } from "../utils/tokens.js";
 
 const wrongCredentials = () => new AppError(401, "INVALID_CREDENTIALS", "Wrong email or password");
 const invalidRefresh = () => new AppError(401, "REFRESH_INVALID", "Sign in again");
@@ -318,24 +320,26 @@ export async function list(_req: Request, res: Response) {
 import type { Request, Response } from "express";
 import * as authMethods from "../methods/auth.js";
 import type { Credentials, RefreshInput } from "../schemas/auth.js";
-import { sendSuccess } from "../utils/response.js";
+import { clearRefreshCookie, refreshTokenFrom, sendTokens } from "../utils/refresh-cookie.js";
 
-export async function register(_req: Request, res: Response) {
-  sendSuccess(res, await authMethods.register(res.locals.body as Credentials), 201);
+// An empty token matches nothing, so a missing one gets the same 401 as a wrong one.
+const token = (req: Request, res: Response) => refreshTokenFrom(req, res.locals.body as RefreshInput) ?? "";
+
+export async function register(req: Request, res: Response) {
+  sendTokens(req, res, await authMethods.register(res.locals.body as Credentials), 201);
 }
 
-export async function login(_req: Request, res: Response) {
-  sendSuccess(res, await authMethods.login(res.locals.body as Credentials));
+export async function login(req: Request, res: Response) {
+  sendTokens(req, res, await authMethods.login(res.locals.body as Credentials));
 }
 
-export async function refresh(_req: Request, res: Response) {
-  const { refreshToken } = res.locals.body as RefreshInput;
-  sendSuccess(res, await authMethods.refresh(refreshToken));
+export async function refresh(req: Request, res: Response) {
+  sendTokens(req, res, await authMethods.refresh(token(req, res)));
 }
 
-export async function logout(_req: Request, res: Response) {
-  const { refreshToken } = res.locals.body as RefreshInput;
-  await authMethods.logout(refreshToken);
+export async function logout(req: Request, res: Response) {
+  await authMethods.logout(token(req, res));
+  clearRefreshCookie(req, res);
   res.status(204).end();
 }
 ```
@@ -377,6 +381,7 @@ orderRouter.get("/", validate("query", pageQuerySchema), orderController.list);
 
 ```ts
 // src/routes/auth.ts
+import cookieParser from "cookie-parser";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { env } from "../config/env.js";
@@ -395,6 +400,7 @@ const limiter = rateLimit({
 
 export const authRouter = Router();
 
+authRouter.use(cookieParser());
 authRouter.post("/register", limiter, validate("body", registerSchema), authController.register);
 authRouter.post("/login", limiter, validate("body", loginSchema), authController.login);
 authRouter.post("/refresh", validate("body", refreshSchema), authController.refresh);
@@ -493,6 +499,18 @@ describe("auth and users", () => {
   it("cannot refresh after logout", async () => {
     await post("/auth/logout", { refreshToken: tokens.refreshToken }).expect(204);
     await post("/auth/refresh", { refreshToken: tokens.refreshToken }).expect(401);
+  });
+
+  it("keeps a browser's refresh token in a cookie that needs the header", async () => {
+    const res = await post("/auth/login", account).set("x-auth-transport", "cookie").expect(200);
+    const cookie = res.get("set-cookie")?.[0] ?? "";
+
+    expect(cookie).toMatch(/^refresh_token=.+; Path=\/api\/v1\/auth; .*HttpOnly; Secure; SameSite=Strict/);
+    expect(res.body.data).not.toHaveProperty("refreshToken");
+
+    const send = () => request(app).post("/api/v1/auth/refresh").set("cookie", cookie);
+    await send().expect(401); // what another site can send
+    await send().set("x-auth-transport", "cookie").expect(200);
   });
 });
 ```

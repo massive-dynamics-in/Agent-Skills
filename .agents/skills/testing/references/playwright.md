@@ -39,8 +39,15 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "e2e",
+  forbidOnly: !!process.env.CI,
+  // A trace is recorded on the first retry, so CI needs retries.
+  retries: process.env.CI ? 2 : 0,
   use: { baseURL: "http://localhost:4173", trace: "on-first-retry" },
-  webServer: { command: "npm run build && npm run preview", url: "http://localhost:4173" },
+  webServer: {
+    command: "npm run build && npm run preview",
+    url: "http://localhost:4173",
+    reuseExistingServer: !process.env.CI,
+  },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "tablet", use: { ...devices["iPad (gen 7)"] } },

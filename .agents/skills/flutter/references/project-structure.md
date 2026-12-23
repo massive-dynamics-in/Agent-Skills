@@ -43,7 +43,7 @@ Flutter's own architecture guide groups data code by type instead (`data/reposit
 
 ## A feature end to end
 
-The package name below is `my_app`.
+The package name below is `my_app`. Lists are paginated: the repository returns one page and its total, and the screen loads more on request.
 
 ```dart
 // lib/core/config.dart
@@ -148,11 +148,25 @@ class Order {
 ```
 
 ```dart
+// lib/core/network/paged.dart
+
+/// One page of a list, with the total number of records from `meta`.
+class Paged<T> {
+  const Paged({required this.items, required this.page, required this.total});
+
+  final List<T> items;
+  final int page;
+  final int total;
+}
+```
+
+```dart
 // lib/features/orders/data/orders_repository.dart
+import '../../../core/network/paged.dart';
 import 'order.dart';
 
 abstract interface class OrdersRepository {
-  Future<List<Order>> fetchOrders();
+  Future<Paged<Order>> fetchOrders({int page = 1});
 }
 ```
 
@@ -163,6 +177,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/paged.dart';
 import 'order.dart';
 import 'orders_repository.dart';
 
@@ -172,14 +187,25 @@ class ApiOrdersRepository implements OrdersRepository {
   final Dio _dio;
 
   @override
-  Future<List<Order>> fetchOrders() async {
+  Future<Paged<Order>> fetchOrders({int page = 1}) async {
     try {
       // Success bodies are `{success, data, meta}`. Dio throws on error statuses.
-      final response = await _dio.get<Map<String, dynamic>>('/orders');
-      final items = response.data?['data'] as List<dynamic>? ?? const [];
-      return [
-        for (final item in items) Order.fromJson(item as Map<String, dynamic>),
-      ];
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/orders',
+        queryParameters: {'page': page},
+      );
+      return switch (response.data) {
+        {'data': final List<dynamic> data, 'meta': {'total': final int total}} =>
+          Paged(
+            items: [
+              for (final item in data)
+                Order.fromJson(item as Map<String, dynamic>),
+            ],
+            page: page,
+            total: total,
+          ),
+        _ => throw const FormatException('Invalid order list'),
+      };
     } on DioException catch (error) {
       throw AppException.fromDio(error);
     }
@@ -192,25 +218,89 @@ final ordersRepositoryProvider = Provider<OrdersRepository>(
 ```
 
 ```dart
+// lib/features/orders/presentation/orders_state.dart
+import '../data/order.dart';
+
+/// Every page loaded so far.
+class OrdersState {
+  const OrdersState({
+    required this.orders,
+    required this.page,
+    required this.total,
+    this.isLoadingMore = false,
+    this.loadMoreFailed = false,
+  });
+
+  final List<Order> orders;
+  final int page;
+  final int total;
+  final bool isLoadingMore;
+  final bool loadMoreFailed;
+
+  bool get hasMore => orders.length < total;
+
+  OrdersState copyWith({bool isLoadingMore = false, bool loadMoreFailed = false}) =>
+      OrdersState(
+        orders: orders,
+        page: page,
+        total: total,
+        isLoadingMore: isLoadingMore,
+        loadMoreFailed: loadMoreFailed,
+      );
+}
+```
+
+```dart
 // lib/features/orders/presentation/orders_view_model.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/errors/app_exception.dart';
 import '../data/api_orders_repository.dart';
-import '../data/order.dart';
+import 'orders_state.dart';
 
-class OrdersViewModel extends AsyncNotifier<List<Order>> {
+class OrdersViewModel extends AsyncNotifier<OrdersState> {
   @override
-  Future<List<Order>> build() =>
-      ref.watch(ordersRepositoryProvider).fetchOrders();
+  Future<OrdersState> build() async {
+    final first = await ref.watch(ordersRepositoryProvider).fetchOrders();
+    return OrdersState(orders: first.items, page: first.page, total: first.total);
+  }
 
   Future<void> refresh() async {
     ref.invalidateSelf();
     await future;
   }
+
+  /// Adds the next page. A failure keeps what is already on screen.
+  Future<void> loadMore() async {
+    final current = state.value;
+    if (current == null || current.isLoadingMore || !current.hasMore) return;
+    final loading = current.copyWith(isLoadingMore: true);
+    state = AsyncData(loading);
+
+    try {
+      final next = await ref
+          .read(ordersRepositoryProvider)
+          .fetchOrders(page: current.page + 1);
+      // The screen was closed or the list reloaded in the meantime.
+      if (!ref.mounted || !identical(state.value, loading)) return;
+      final orders = [...current.orders, ...next.items];
+      state = AsyncData(
+        OrdersState(
+          orders: orders,
+          page: next.page,
+          // An empty page means there is nothing more, whatever was counted before.
+          total: next.items.isEmpty ? orders.length : next.total,
+        ),
+      );
+    } on AppException {
+      if (!ref.mounted || !identical(state.value, loading)) return;
+      state = AsyncData(current.copyWith(loadMoreFailed: true));
+    }
+  }
 }
 
 final ordersViewModelProvider =
-    AsyncNotifierProvider.autoDispose<OrdersViewModel, List<Order>>(
+    AsyncNotifierProvider.autoDispose<OrdersViewModel, OrdersState>(
       OrdersViewModel.new,
     );
 ```
@@ -221,10 +311,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import 'orders_state.dart';
 import 'orders_view_model.dart';
 
 class OrdersScreen extends ConsumerWidget {
-  const OrdersScreen({super.key});
+  const OrdersScreen({super.key, this.actions});
+
+  /// Buttons for the app bar, such as sign out.
+  final List<Widget>? actions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -232,21 +326,27 @@ class OrdersScreen extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.orders)),
+      appBar: AppBar(title: Text(l10n.orders), actions: actions),
       body: SafeArea(
         child: switch (orders) {
-          AsyncValue(:final value?) when value.isEmpty => Center(
+          AsyncValue(:final value?) when value.orders.isEmpty => Center(
             child: Text(l10n.noOrders),
           ),
           AsyncValue(:final value?) => RefreshIndicator.adaptive(
             onRefresh: () =>
                 ref.read(ordersViewModelProvider.notifier).refresh(),
             child: ListView.builder(
-              itemCount: value.length,
-              itemBuilder: (context, index) => ListTile(
-                key: ValueKey(value[index].id),
-                title: Text(value[index].title),
-              ),
+              itemCount: value.orders.length + (value.hasMore ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index == value.orders.length) {
+                  return _LoadMore(value);
+                }
+                final order = value.orders[index];
+                return ListTile(
+                  key: ValueKey(order.id),
+                  title: Text(order.title),
+                );
+              },
             ),
           ),
           AsyncValue(error: != null) => Center(
@@ -258,6 +358,25 @@ class OrdersScreen extends ConsumerWidget {
           _ => const Center(child: CircularProgressIndicator.adaptive()),
         },
       ),
+    );
+  }
+}
+
+/// The last row while there are more pages.
+class _LoadMore extends ConsumerWidget {
+  const _LoadMore(this.state);
+
+  final OrdersState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (state.isLoadingMore) {
+      return const Center(child: CircularProgressIndicator.adaptive());
+    }
+    final l10n = AppLocalizations.of(context);
+    return TextButton(
+      onPressed: () => ref.read(ordersViewModelProvider.notifier).loadMore(),
+      child: Text(state.loadMoreFailed ? l10n.tryAgain : l10n.loadMore),
     );
   }
 }

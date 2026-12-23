@@ -14,7 +14,7 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
   npx shadcn@latest info
   ```
 - Pass all of `-b`, `-p` and `--no-monorepo`. Otherwise `init` stops at a question, and without a terminal it exits successfully having created nothing. Use `-b radix` for a project already on Radix.
-- `init` creates its own git repository with an initial commit. Inside an existing repository, or when no commit was asked for, check that `git -C my-app log` shows only that commit, then delete `my-app/.git`.
+- `init` creates its own git repository, with an initial commit when git has a name and email configured. Inside an existing repository, or when no commit was asked for, check that `git -C my-app rev-list --all --count` prints 0 or 1, then delete `my-app/.git`.
 - Dependencies are installed by command, not by editing `package.json`.
 - `components/ui/` is CLI output. Change it only deliberately, or wrap it.
 - Do not add `baseUrl` to tsconfig; `paths` is enough and newer TypeScript rejects `baseUrl`.
@@ -53,6 +53,7 @@ All source files are kebab-case, as the shadcn CLI generates them: `order-list.t
 src/
 ├── services/              all API calls and the shapes they return
 │   ├── http.ts            the one shared client
+│   ├── session.ts         sign-in tokens, when the app has sign-in
 │   ├── order.service.ts   requests for one resource
 │   └── order.schema.ts    its response schemas and types
 ├── features/orders/       components/  hooks/  schema.ts (forms)

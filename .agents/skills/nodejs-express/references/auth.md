@@ -5,11 +5,15 @@ Use a maintained auth provider instead when the project allows it. If it does no
 - Passwords hashed with Argon2id, at least 15 characters (password-only login).
 - Access token: JWT, 15 minutes. Verified by `authenticate` (`references/best-practices.md`).
 - Refresh token: random, single use, only its hash is stored. Reusing one revokes every token from that login.
-- Tokens are returned in the body for API and mobile clients. For a browser app, send the refresh token as an `HttpOnly`, `Secure`, `SameSite` cookie and add CSRF protection.
+- Mobile apps and servers get both tokens in the body, and send the refresh token back in the body.
+- A browser app sends `x-auth-transport: cookie`. The refresh token then travels only in an `HttpOnly`, `SameSite=Strict` cookie, and the access token stays in the app's memory. Never put either in `localStorage`.
 
 ```bash
-npm install @node-rs/argon2 jose express-rate-limit
+npm install @node-rs/argon2 jose express-rate-limit cookie-parser
+npm install -D @types/cookie-parser
 ```
+
+The cookie is `SameSite=Strict`, so the web app and the API must be on the same site: one origin behind a proxy (the Vite dev proxy does this), or subdomains of one domain.
 
 ```ts
 // src/schemas/auth.ts
@@ -19,7 +23,8 @@ const email = z.string().trim().toLowerCase().pipe(z.email());
 
 export const registerSchema = z.strictObject({ email, password: z.string().min(15).max(128) });
 export const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128) });
-export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(200) });
+// The body is empty when the token travels in the cookie.
+export const refreshSchema = z.strictObject({ refreshToken: z.string().min(1).max(200).optional() }).default({});
 
 export type Credentials = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
@@ -32,9 +37,9 @@ import { hash, verify } from "@node-rs/argon2";
 import { SignJWT } from "jose";
 import type { Credentials } from "../schemas/auth.js";
 import { AppError, conflict } from "../utils/errors.js";
+import { REFRESH_TTL_MS } from "../utils/refresh-cookie.js";
 
 const ACCESS_TTL = "15m";
-const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface AuthUser {
   id: string;
@@ -143,27 +148,66 @@ export type AuthService = ReturnType<typeof createAuthService>;
 ```
 
 ```ts
+// src/utils/refresh-cookie.ts
+import type { CookieOptions, Request, Response } from "express";
+import { env } from "../config/env.js";
+import { sendSuccess } from "./response.js";
+
+const NAME = "refresh_token";
+export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A browser asks for the cookie with this header, which another site cannot send. */
+const usesCookie = (req: Request) => req.get("x-auth-transport") === "cookie";
+
+const options = (req: Request): CookieOptions => ({
+  httpOnly: true,
+  sameSite: "strict",
+  secure: env.NODE_ENV !== "development",
+  path: req.baseUrl, // sent to the auth routes and nowhere else
+});
+
+export function sendTokens(req: Request, res: Response, tokens: { accessToken: string; refreshToken: string }, status = 200) {
+  res.set("cache-control", "no-store");
+  if (!usesCookie(req)) return sendSuccess(res, tokens, status);
+  const { refreshToken, ...rest } = tokens;
+  res.cookie(NAME, refreshToken, { ...options(req), maxAge: REFRESH_TTL_MS });
+  sendSuccess(res, rest, status);
+}
+
+/** The cookie counts only with the header, so a forged request from another site carries no token. */
+export function refreshTokenFrom(req: Request, body: { refreshToken?: string | undefined }) {
+  return usesCookie(req) ? (req.cookies as Record<string, string | undefined>)[NAME] : body.refreshToken;
+}
+
+export function clearRefreshCookie(req: Request, res: Response) {
+  if (usesCookie(req)) res.clearCookie(NAME, options(req));
+}
+```
+
+```ts
 // src/controllers/auth.ts
 import type { Request, Response } from "express";
 import type { Credentials, RefreshInput } from "../schemas/auth.js";
 import type { AuthService } from "../services/auth.js";
-import { sendSuccess } from "../utils/response.js";
+import { clearRefreshCookie, refreshTokenFrom, sendTokens } from "../utils/refresh-cookie.js";
 
 export function createAuthController(auth: AuthService) {
+  // An empty token matches nothing, so a missing one gets the same 401 as a wrong one.
+  const token = (req: Request, res: Response) => refreshTokenFrom(req, res.locals.body as RefreshInput) ?? "";
+
   return {
-    register: async (_req: Request, res: Response) => {
-      sendSuccess(res, await auth.register(res.locals.body as Credentials), 201);
+    register: async (req: Request, res: Response) => {
+      sendTokens(req, res, await auth.register(res.locals.body as Credentials), 201);
     },
-    login: async (_req: Request, res: Response) => {
-      sendSuccess(res, await auth.login(res.locals.body as Credentials));
+    login: async (req: Request, res: Response) => {
+      sendTokens(req, res, await auth.login(res.locals.body as Credentials));
     },
-    refresh: async (_req: Request, res: Response) => {
-      const { refreshToken } = res.locals.body as RefreshInput;
-      sendSuccess(res, await auth.refresh(refreshToken));
+    refresh: async (req: Request, res: Response) => {
+      sendTokens(req, res, await auth.refresh(token(req, res)));
     },
-    logout: async (_req: Request, res: Response) => {
-      const { refreshToken } = res.locals.body as RefreshInput;
-      await auth.logout(refreshToken);
+    logout: async (req: Request, res: Response) => {
+      await auth.logout(token(req, res));
+      clearRefreshCookie(req, res);
       res.status(204).end();
     },
   };
@@ -172,6 +216,7 @@ export function createAuthController(auth: AuthService) {
 
 ```ts
 // src/routes/auth.ts
+import cookieParser from "cookie-parser";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { createAuthController } from "../controllers/auth.js";
@@ -191,6 +236,7 @@ export function createAuthRouter(auth: AuthService) {
     handler: (_req, _res, next) => next(new AppError(429, "RATE_LIMITED", "Too many requests")),
   });
 
+  router.use(cookieParser());
   router.post("/register", limiter, validate("body", registerSchema), controller.register);
   router.post("/login", limiter, validate("body", loginSchema), controller.login);
   router.post("/refresh", validate("body", refreshSchema), controller.refresh);
@@ -201,14 +247,15 @@ export function createAuthRouter(auth: AuthService) {
 
 ## Wiring
 
-Add `JWT_SECRET: z.string().min(32),` to the schema in `config/env.ts`, a placeholder to `.env.example`, and a test value to `env` in `vitest.config.ts`. Then in `routes/index.ts`:
+`JWT_SECRET` is already in the env schema (`references/project-structure.md`). In `routes/index.ts`, after `secret`:
 
 ```ts
-const secret = new TextEncoder().encode(env.JWT_SECRET);
 apiRouter.use("/auth", createAuthRouter(createAuthService(createMemoryAuthStore(), secret)));
 ```
 
 Protect a route with `authenticate(secret)`, and check ownership of the record in the service.
+
+The limit counts by IP address. Behind a proxy, or a web server that calls the API for its users (Next.js), set `trust proxy` (`references/best-practices.md`) or everyone shares one count.
 
 ## Tests
 
@@ -278,6 +325,18 @@ describe("auth", () => {
   it("cannot refresh after logout", async () => {
     await request(app).post("/auth/logout").send({ refreshToken: tokens.refreshToken }).expect(204);
     await refresh(tokens.refreshToken).expect(401);
+  });
+
+  it("keeps a browser's refresh token in a cookie that needs the header", async () => {
+    const res = await request(app).post("/auth/login").set("x-auth-transport", "cookie").send(account).expect(200);
+    const cookie = res.get("set-cookie")?.[0] ?? "";
+
+    expect(cookie).toMatch(/^refresh_token=.+; Path=\/auth; .*HttpOnly; Secure; SameSite=Strict/);
+    expect(res.body.data).not.toHaveProperty("refreshToken");
+
+    const send = () => request(app).post("/auth/refresh").set("cookie", cookie);
+    await send().expect(401); // what another site can send
+    await send().set("x-auth-transport", "cookie").expect(200);
   });
 });
 ```

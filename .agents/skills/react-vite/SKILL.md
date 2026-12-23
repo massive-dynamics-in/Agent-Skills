@@ -1,6 +1,6 @@
 ---
 name: react-vite
-description: Vite single-page applications with React and TypeScript - project setup, folder structure, routing, env variables, build configuration, performance, deployment and testing. Use when starting a Vite or client-side React app, editing vite.config.ts, setting up routing, or fixing Vite build or dev server issues.
+description: Vite single-page applications with React and TypeScript - project setup, folder structure, routing, protected routes, env variables, build configuration, performance, deployment and testing. Use when starting a Vite or client-side React app, editing vite.config.ts, setting up routing, or fixing Vite build or dev server issues.
 ---
 
 # Vite (React SPA)
@@ -28,6 +28,7 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 | Task | Read |
 |---|---|
 | Setup, layout, routing, PWA | `references/project-structure.md` |
+| Sign-in page, protected routes | `references/auth.md` |
 | Config, env, performance, deployment | `references/best-practices.md` |
 | Test setup | `references/testing.md` |
 

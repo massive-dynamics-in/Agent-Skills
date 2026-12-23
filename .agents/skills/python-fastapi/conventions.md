@@ -13,7 +13,7 @@ app/
 ├── controllers/     request-level logic: call methods, raise HTTPException
 ├── methods/         business logic and data access; return documents or None
 ├── models/          database models and Pydantic schemas
-└── utils/           settings, db lifespan, security, errors, pagination
+└── utils/           settings, db lifespan, security, cookies, errors, pagination
 tests/
 ```
 

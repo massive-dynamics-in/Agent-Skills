@@ -32,12 +32,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
 ```
+
+The audit steps fail the build on a known vulnerability. Upgrade the package, or ignore that one advisory with a written reason; do not remove the step.
 
 ## Python
 
@@ -52,6 +55,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      - run: uv export --locked --no-emit-project -o requirements-audit.txt
+      - run: uvx pip-audit --disable-pip -r requirements-audit.txt
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
