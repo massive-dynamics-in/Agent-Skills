@@ -9,7 +9,7 @@
 | Members, variables, constants | `camelCase` |
 | Private to the library | `_leadingUnderscore` |
 
-One public class per file, named after the file.
+One public class per file, named after the file. A small enum used only by that class may share its file.
 
 ## Language
 

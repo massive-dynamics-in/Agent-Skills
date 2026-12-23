@@ -4,6 +4,8 @@ Use one of these, matching the project.
 
 Type checking settings classes needs the `pydantic.mypy` plugin (see the `python` skill).
 
+Paths below follow the domain layout. If `conventions.md` exists, use `conventions-examples.md` instead.
+
 ## MongoDB with Beanie
 
 ```bash

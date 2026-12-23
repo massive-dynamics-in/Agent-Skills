@@ -23,6 +23,12 @@ NestJS 12 ships ESM-only packages; new projects use ESM, Vitest and Standard Sch
 - Generate with the CLI (`nest g resource orders`) instead of hand-creating boilerplate.
 - In ESM projects relative imports end in `.js`; use `import.meta.dirname`, not `__dirname`.
 
+## Structure
+
+One folder per domain under `src/`, with `.module.ts`, `.controller.ts`, `.service.ts` and `dto/`; cross-cutting code in `common/`. Read `references/project-structure.md` before creating a file.
+
+With `conventions.md`, a `.methods.ts` provider replaces the service, and code comes from `conventions-examples.md`.
+
 ## References
 
 | Task | Read |

@@ -27,6 +27,10 @@ Use the newest version all key dependencies support, and pin it in `.python-vers
 - Never `eval`, `exec` or unpickle untrusted data.
 - New projects lint and format staged files with a pre-commit hook (`references/git-hooks.md`).
 
+## Structure
+
+Packages use `src/<package>/`; applications that are not published may use a flat `app/`. Tests go in `tests/`. Read `references/project-structure.md` before creating a file. A framework skill's layout wins.
+
 ## References
 
 | Task | Read |

@@ -16,12 +16,15 @@ src/
 ├── lib/                 # api client, utilities
 ├── stores/              # global client state
 ├── i18n/                # setup and locales/<lang>.json
+├── test/                # test setup and mock server
 └── types/
 ```
 
 ## Rules
 
 - Pages compose and wire data; they hold little markup of their own.
+- Dependencies point one way. `components/`, `hooks/`, `lib/` and `stores/` never import from `features/` or `pages/`.
+- Inside a feature, components call hooks, hooks call `api.ts`, and types come from `schema.ts`.
 - A feature does not import from another feature's internals. Move shared code up to `components/`, `hooks/` or `lib/`.
 - Start code next to where it is used; promote it when a second consumer appears.
 - Import with the `@/` alias rather than long relative paths.

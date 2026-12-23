@@ -28,6 +28,26 @@ Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`
 
 The template does not create a git repository; run `git init` first. Run `npx prettier --write .` once before the first commit, so the CI format check starts clean.
 
+## Import boundaries
+
+Add to `.oxlintrc.json`, keeping what is there, so shared code cannot depend on features or pages:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["src/{components,hooks,lib,stores}/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": ["**/features/**", "**/pages/**", "**/layouts/**"] }
+        ]
+      }
+    }
+  ]
+}
+```
+
 ## Layout
 
 ```

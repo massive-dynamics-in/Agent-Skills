@@ -30,6 +30,12 @@ Riverpod for state and dependency injection, `go_router` for navigation, `dio` f
 - Test on both platforms; behaviour differs. Say which platforms you actually ran.
 - Request a permission only when the feature needs it.
 
+## Structure
+
+Feature first: `lib/features/<domain>/data/` and `presentation/`, with `lib/app/` and `lib/core/`. Screens use view models, view models use repositories, never the reverse.
+
+Read `references/project-structure.md` before creating a file, and keep the project's existing layout.
+
 ## References
 
 | Task | Read |

@@ -24,6 +24,23 @@ Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`
 
 Older projects use ESLint: `eslint --fix --no-warn-ignored`.
 
+## Import boundaries
+
+Add to `.oxlintrc.json`, keeping what is there, so business logic cannot depend on controllers:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["src/**/*.service.ts", "src/**/*.methods.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": ["**/*.controller.js"] }]
+      }
+    }
+  ]
+}
+```
+
 ## Layout
 
 ```
@@ -37,16 +54,19 @@ src/
     ├── orders.controller.ts
     ├── orders.service.ts
     ├── orders.service.spec.ts
-    └── dto/create-order.ts
+    ├── dto/create-order.dto.ts
+    └── entities/order.entity.ts   # database entity, when the module stores data
 test/                  # e2e specs
 ```
+
+These are the names `nest g resource` generates. Inside a module the flow is controller -> service -> data access, and a module uses another only through what it exports.
 
 The CLI may include optional integrations (for example an observability module). Remove what the project does not want.
 
 ## Validation with a schema (NestJS 12)
 
 ```ts
-// src/orders/dto/create-order.ts
+// src/orders/dto/create-order.dto.ts
 import { z } from "zod";
 
 export const createOrderSchema = z.strictObject({
@@ -61,7 +81,7 @@ export type CreateOrderDto = z.infer<typeof createOrderSchema>;
 // src/orders/orders.service.ts
 import { randomUUID } from "node:crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { CreateOrderDto } from "./dto/create-order.js";
+import type { CreateOrderDto } from "./dto/create-order.dto.js";
 
 export interface Order extends CreateOrderDto {
   id: string;
@@ -90,7 +110,7 @@ export class OrdersService {
 // src/orders/orders.controller.ts
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { z } from "zod";
-import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.js";
+import { createOrderSchema, type CreateOrderDto } from "./dto/create-order.dto.js";
 import { OrdersService } from "./orders.service.js";
 
 @Controller("orders")

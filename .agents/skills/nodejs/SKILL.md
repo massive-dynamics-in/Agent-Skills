@@ -24,6 +24,10 @@ Runtime baseline for backend code. Framework skills (Express, NestJS) build on i
 - Operational errors are typed and handled; programmer errors crash and restart.
 - New projects lint and format on every commit (husky).
 
+## Structure
+
+Entry points, then `routes/` -> `controllers/` -> `services/` -> `repositories/`; a lower layer never imports a higher one. Read `references/project-structure.md` before creating a file. A framework skill's conventions, or the project's existing layout, win.
+
 ## References
 
 | Task | Read |

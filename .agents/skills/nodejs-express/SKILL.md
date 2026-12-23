@@ -24,6 +24,12 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - `req.body` is `undefined` without a body parser.
 - Wildcards are named: `/files/*splat`. Optional segments use braces: `/users{/:id}`.
 
+## Structure
+
+Default: `routes/` -> `controllers/` -> `services/`, with `schemas/`, `middlewares/`, `config/` and `utils/` under `src/`. Read `references/project-structure.md` before creating a file.
+
+With `conventions.md`, its layout (`routes/` -> `controllers/` -> `methods/` -> `models/`) replaces this one, and code comes from `conventions-examples.md`.
+
 ## References
 
 | Task | Read |

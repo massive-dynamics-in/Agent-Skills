@@ -14,6 +14,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:my_app/features/orders/data/api_orders_repository.dart';
 import 'package:my_app/features/orders/data/order.dart';
 import 'package:my_app/features/orders/data/orders_repository.dart';
 import 'package:my_app/features/orders/presentation/orders_view_model.dart';
@@ -46,6 +47,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:my_app/core/errors/app_exception.dart';
+import 'package:my_app/features/orders/data/api_orders_repository.dart';
 import 'package:my_app/features/orders/data/order.dart';
 import 'package:my_app/features/orders/data/orders_repository.dart';
 import 'package:my_app/features/orders/presentation/orders_screen.dart';
@@ -101,6 +103,57 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(l10n.tryAgain), findsOneWidget);
+  });
+}
+```
+
+## Structure
+
+```dart
+// test/architecture_test.dart
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+final _import = RegExp(r'''^(?:import|export)\s+['"]([^'"]+)['"]''', multiLine: true);
+final _feature = RegExp(r'^lib/features/([^/]+)/');
+
+/// Why `from` must not import `to`, or null when it may.
+String? violation(String from, String to) {
+  final target = _feature.firstMatch(to)?.group(1);
+  if (from.startsWith('lib/core/') && target != null) {
+    return 'core must not depend on features';
+  }
+  if (!to.contains('/presentation/')) return null;
+  if (from.contains('/data/')) return 'data must not depend on presentation';
+  final source = _feature.firstMatch(from)?.group(1);
+  if (source != null && source != target) {
+    return 'features must not share presentation';
+  }
+  return null;
+}
+
+void main() {
+  test('dependencies point one way', () {
+    final offenders = <String>[];
+    final files = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.dart'));
+
+    for (final file in files) {
+      final from = file.path.replaceAll(r'\', '/');
+      for (final match in _import.allMatches(file.readAsStringSync())) {
+        // `my_app` is the package name from pubspec.yaml.
+        final uri = match.group(1)!.replaceFirst('package:my_app/', '/lib/');
+        if (uri.contains(':')) continue;
+        final to = Uri.parse('/$from').resolve(uri).path.substring(1);
+        final reason = violation(from, to);
+        if (reason != null) offenders.add('$from -> $to: $reason');
+      }
+    }
+
+    expect(offenders, isEmpty);
   });
 }
 ```

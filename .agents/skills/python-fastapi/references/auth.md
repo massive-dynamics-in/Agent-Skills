@@ -228,6 +228,8 @@ async def logout(data: RefreshIn, service: Service) -> None:
 
 ## Wiring
 
+Add `"app.auth"` to the import-linter `containers` in `pyproject.toml`.
+
 Add `jwt_secret: str = Field(min_length=32)` to `Settings` and a placeholder to `.env.example`. In `main.py`:
 
 ```python

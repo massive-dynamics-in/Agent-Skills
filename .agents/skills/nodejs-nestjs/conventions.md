@@ -2,6 +2,8 @@
 
 These override the rest of the `nodejs-nestjs` skill.
 
+Code for this layout is in `conventions-examples.md`. Use it instead of the example in `references/project-structure.md`, which follows the default layout.
+
 ## Folder layout
 
 ```
@@ -18,6 +20,12 @@ src/
 ```
 
 - Flow: controller -> methods -> model. Guards and pipes do what middleware and validation do elsewhere.
+- Do not use `nest g resource`; it creates a service and entities. Generate the pieces:
+  ```bash
+  npx nest g module orders
+  npx nest g controller orders --no-spec
+  npx nest g provider orders/orders.methods --flat --no-spec
+  ```
 - One folder per domain. Models are singular PascalCase; route paths are kebab-case plurals.
 
 ## API

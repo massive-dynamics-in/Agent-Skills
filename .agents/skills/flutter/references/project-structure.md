@@ -35,7 +35,11 @@ assets/
 android/   ios/
 ```
 
-Add a `domain/` folder only when business rules are shared between view models. Features do not import each other's `presentation/`.
+Add a `domain/` folder only when business rules are shared between view models.
+
+Dependencies point one way: `presentation/` uses `data/`, never the reverse. `core/` does not import from `features/`, and a feature does not import another feature's `presentation/`. `references/testing.md` has a test that enforces this.
+
+Flutter's own architecture guide groups data code by type instead (`data/repositories/`, `data/services/`). Prefer that when many features share the same repositories.
 
 ## A feature end to end
 
@@ -145,16 +149,22 @@ class Order {
 
 ```dart
 // lib/features/orders/data/orders_repository.dart
+import 'order.dart';
+
+abstract interface class OrdersRepository {
+  Future<List<Order>> fetchOrders();
+}
+```
+
+```dart
+// lib/features/orders/data/api_orders_repository.dart
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/app_exception.dart';
 import '../../../core/network/api_client.dart';
 import 'order.dart';
-
-abstract interface class OrdersRepository {
-  Future<List<Order>> fetchOrders();
-}
+import 'orders_repository.dart';
 
 class ApiOrdersRepository implements OrdersRepository {
   const ApiOrdersRepository(this._dio);
@@ -184,8 +194,8 @@ final ordersRepositoryProvider = Provider<OrdersRepository>(
 // lib/features/orders/presentation/orders_view_model.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api_orders_repository.dart';
 import '../data/order.dart';
-import '../data/orders_repository.dart';
 
 class OrdersViewModel extends AsyncNotifier<List<Order>> {
   @override

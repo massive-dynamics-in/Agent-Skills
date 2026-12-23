@@ -20,6 +20,12 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Semantic HTML, keyboard access and labelled controls are requirements, not polish.
 - Follow the Rules of Hooks and keep components pure.
 
+## Structure
+
+Code goes in `src/features/<domain>/` (`components/`, `hooks/`, `api.ts`, `schema.ts`); shared code in `components/`, `hooks/` and `lib/`. Components call hooks, hooks call the API layer, and shared code never imports from a feature.
+
+Read `references/project-structure.md` before creating a file. A layout in `conventions.md`, or the project's existing one, wins.
+
 ## References
 
 | Task | Read |

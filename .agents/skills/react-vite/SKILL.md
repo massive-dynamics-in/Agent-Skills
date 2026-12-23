@@ -16,6 +16,10 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 - Lazy-load routes.
 - Vite does not type-check. Keep `tsc` in the build script.
 
+## Structure
+
+`src/main.tsx` and `router.tsx` wire the app, `pages/` and `layouts/` compose screens, and feature code follows the `react` skill. Read `references/project-structure.md` before creating a file.
+
 ## References
 
 | Task | Read |

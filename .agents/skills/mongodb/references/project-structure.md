@@ -1,5 +1,14 @@
 # Layout, connection and models
 
+A framework skill decides the folders. Use the layout below only when none applies, and never create both `repositories/` and `methods/`.
+
+| With | Connection | Schemas | Queries |
+|---|---|---|---|
+| this skill alone | `src/config/db.ts` | `src/models/` | `src/repositories/` |
+| `nodejs-express` conventions | `src/config/db.ts` | `src/models/` | `src/models/`, called by `src/methods/` |
+| `nodejs-nestjs` conventions | `MongooseModule.forRoot` | `<domain>/<name>.model.ts` | `<domain>/<name>.methods.ts` |
+| `python-fastapi` conventions | `app/utils/db.py` | `app/models/` | `app/methods/` |
+
 ```
 src/
 ├── config/db.ts       # connect and disconnect

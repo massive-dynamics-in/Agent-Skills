@@ -19,6 +19,10 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 
 Use what the project has. For a new TypeScript project this skill uses Drizzle; Prisma is a common alternative (note that Prisma 8 changed its API substantially compared with 7, so read the docs for the installed version). Python uses SQLAlchemy 2 with Alembic.
 
+## Structure
+
+A framework skill decides where files go. `references/project-structure.md` shows where connection, tables and queries belong in each. Migration files are always committed.
+
 ## References
 
 | Task | Read |

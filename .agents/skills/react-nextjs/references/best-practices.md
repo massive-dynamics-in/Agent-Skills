@@ -10,7 +10,7 @@
 ## Data access
 
 ```ts
-// src/lib/orders.ts
+// src/features/orders/data.ts
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 
@@ -58,7 +58,7 @@ Never cache per-user data under a key that does not include the user. Read cooki
 import { updateTag } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { saveOrderTitle } from "@/lib/orders";
+import { saveOrderTitle } from "@/features/orders/data";
 
 const schema = z.object({ id: z.string().min(1), title: z.string().trim().min(1).max(200) });
 

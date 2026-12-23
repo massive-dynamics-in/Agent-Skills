@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Scaffold each stack with the commands and code blocks in the skills, then run the checks
-// the skills ask for. Needs network access. Never starts or connects to a database.
+// the skills ask for. A `*-conventions` target builds the layout a conventions.md switches to. Needs network access. Never starts or connects to a database.
 import { execSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,12 +17,12 @@ const blocks = (path) =>
   [...md(path).matchAll(/^```(\w*)\n([\s\S]*?)^```/gm)].map(([, lang, body]) => ({ lang, body }));
 
 /** Write every block that starts with a `// file` or `# file` comment. */
-function extract(cwd, paths, skip = []) {
+function extract(cwd, paths, skip = [], only) {
   for (const path of paths) {
-    if (path.endsWith("conventions.md") && !existsSync(join(skills, path))) continue;
+    if (/conventions(-examples)?\.md$/.test(path) && !existsSync(join(skills, path))) continue;
     for (const { body } of blocks(path)) {
       const file = /^(?:\/\/|#) ([\w./[\]-]+\.(?:ts|tsx|mts|mjs|py|dart|json|arb|yaml|conf))\b/.exec(body)?.[1];
-      if (!file || skip.includes(file)) continue;
+      if (!file || skip.includes(file) || (only && !only.includes(file))) continue;
       mkdirSync(dirname(join(cwd, file)), { recursive: true });
       // Data files cannot hold the leading comment.
       writeFileSync(join(cwd, file), /\.(json|arb)$/.test(file) ? body.slice(body.indexOf("\n") + 1) : body);
@@ -79,6 +79,29 @@ function edit(cwd, file, anchor, replacement) {
   writeFileSync(join(cwd, file), text.replace(anchor, replacement));
 }
 
+/** A wrong import must be rejected, so a boundary rule that silently stops matching is noticed. */
+function mustFail(cwd, file, content, command, expected) {
+  const path = join(cwd, file);
+  const before = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  write(cwd, file, content);
+  let message = "";
+  try {
+    run(cwd, command);
+  } catch (error) {
+    message = error.message;
+  }
+  if (before === undefined) rmSync(path);
+  else writeFileSync(path, before);
+  if (!message.includes(expected)) throw new Error(`${file}: expected ${command} to report ${expected}\n${message}`);
+}
+
+/** Merge the overrides of an "Import boundaries" section into .oxlintrc.json. */
+function addOxlintOverrides(cwd, path) {
+  const config = JSON.parse(readFileSync(join(cwd, ".oxlintrc.json"), "utf8"));
+  const { overrides } = JSON.parse(block(path, /no-restricted-imports/));
+  write(cwd, ".oxlintrc.json", JSON.stringify({ ...config, overrides: [...(config.overrides ?? []), ...overrides] }, null, 2));
+}
+
 const hookCommands = () => commands("typescript/references/git-hooks.md", "Setup");
 
 /** Format once, as the setup steps say, then run the CI template. */
@@ -105,20 +128,55 @@ function dockerBuild(cwd, dockerfile, name) {
   run(cwd, `docker image rm skills-check-${name}`);
 }
 
+// ---------- setup shared by two targets ----------
+
+/** A project with the Express setup commands run, before any code is written. */
+function expressProject(work) {
+  const app = join(work, "app");
+  mkdirSync(app);
+  runAll(app, ["git init -q", "npm init -y"]);
+  runAll(app, commands("nodejs/references/project-structure.md"));
+  runAll(app, commands("nodejs-express/references/project-structure.md"));
+  runAll(app, commands("nodejs-express/references/auth.md"));
+  runAll(app, hookCommands());
+  write(app, ".gitignore", "node_modules\ndist\ncoverage\n.env\n");
+  return app;
+}
+
+/** A uv project with the FastAPI setup commands run, before any code is written. */
+function fastapiProject(work) {
+  run(work, "uv init --no-package --python 3.13 app");
+  const app = join(work, "app");
+  rmSync(join(app, "main.py"));
+  runAll(app, commands("python-fastapi/references/project-structure.md"));
+  runAll(app, commands("python-fastapi/references/testing.md"));
+  runAll(app, commands("python-fastapi/references/auth.md"));
+  return app;
+}
+
+function addInitFiles(app) {
+  for (const dir of readdirSync(join(app, "app"), { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory())) {
+    appendFileSync(join(dir.parentPath, dir.name, "__init__.py"), "");
+  }
+  appendFileSync(join(app, "app/__init__.py"), "");
+}
+
+/** Format, lock, then run the CI template and the import contract. */
+function pythonChecks(app) {
+  // Placeholder values. Nothing connects.
+  env = { ...env, MONGODB_URI: "mongodb://unused.invalid", MONGODB_DB_NAME: "unused_test", JWT_SECRET: "test-secret-that-is-at-least-32-bytes" };
+  runAll(app, ["uv run ruff check --fix .", "uv run ruff format .", "uv lock"]);
+  runAll(app, ciSteps("Python"));
+  run(app, "uv run lint-imports");
+}
+
 // ---------- targets ----------
 
 const targets = {
   express: {
     needs: ["typescript", "nodejs", "nodejs-express", "devops"],
     check(work) {
-      const app = join(work, "app");
-      mkdirSync(app);
-      runAll(app, ["git init -q", "npm init -y"]);
-      runAll(app, commands("nodejs/references/project-structure.md"));
-      runAll(app, commands("nodejs-express/references/project-structure.md"));
-      runAll(app, commands("nodejs-express/references/auth.md"));
-      runAll(app, hookCommands());
-      write(app, ".gitignore", "node_modules\ndist\ncoverage\n.env\n");
+      const app = expressProject(work);
       extract(app, [
         "typescript/references/tooling.md",
         ...["project-structure", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`),
@@ -135,7 +193,31 @@ const targets = {
       appendFileSync(join(app, "src/routes/index.ts"), block("nodejs-express/references/auth.md", /^const secret = /));
       edit(app, "vitest.config.ts", 'LOG_LEVEL: "silent"', 'LOG_LEVEL: "silent", JWT_SECRET: "test-secret-that-is-at-least-32-bytes"');
       nodeChecks(app);
+      mustFail(app, "src/services/probe.ts", 'export * from "../controllers/users.js";\n', "npx eslint src/services/probe.ts", "no-restricted-imports");
       dockerBuild(app, block("devops/references/docker.md", /dist\/server\.js/), "node");
+    },
+  },
+
+  "express-conventions": {
+    needs: ["typescript", "nodejs", "nodejs-express", "nodejs-express/conventions-examples.md"],
+    check(work) {
+      const app = expressProject(work);
+      runAll(app, commands("nodejs-express/conventions-examples.md"));
+      extract(app, ["typescript/references/tooling.md", ...["project-structure", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`)]);
+      // The files conventions-examples.md says to take from the references unchanged.
+      extract(app, ["project-structure", "best-practices", "auth"].map((n) => `nodejs-express/references/${n}.md`), [], [
+        "src/app.ts",
+        "src/server.ts",
+        "src/middlewares/validate.ts",
+        "src/middlewares/authenticate.ts",
+        "src/schemas/auth.ts",
+      ]);
+      extract(app, ["nodejs-express/conventions-examples.md"]);
+      nodeChecks(app);
+      if (existsSync(join(app, "src/services"))) throw new Error("The conventions layout has no src/services");
+      for (const layer of ["methods", "models"]) {
+        mustFail(app, `src/${layer}/probe.ts`, 'export * from "../controllers/user.js";\n', `npx eslint src/${layer}/probe.ts`, "no-restricted-imports");
+      }
     },
   },
 
@@ -205,11 +287,16 @@ it("lets public routes through and guards the rest", async () => {
 });
 `;
       write(app, "test/guard.e2e-spec.ts", probe("", "", '{ error: { code: "UNAUTHORIZED" } }'));
+      addOxlintOverrides(app, "nodejs-nestjs/references/project-structure.md");
       nodeChecks(app);
       run(app, "npm run test:e2e");
+      mustFail(app, "src/orders/probe.service.ts", 'export * from "./orders.controller.js";\n', "npx oxlint src/orders/probe.service.ts", "no-restricted-imports");
 
       if (existsSync(join(skills, "nodejs-nestjs/conventions.md"))) {
-        extract(app, ["nodejs-nestjs/conventions.md"]);
+        // Methods replace the service in the conventions layout.
+        rmSync(join(app, "src/orders/orders.service.ts"));
+        rmSync(join(app, "src/orders/orders.controller.spec.ts"), { force: true });
+        extract(app, ["nodejs-nestjs/conventions.md", "nodejs-nestjs/conventions-examples.md"]);
         write(app, "test/guard.e2e-spec.ts", probe(
           'import { configureApp } from "../src/configure-app.js";',
           "/api/v1",
@@ -217,6 +304,7 @@ it("lets public routes through and guards the rest", async () => {
         ));
         nodeChecks(app);
         run(app, "npm run test:e2e");
+        mustFail(app, "src/orders/probe.methods.ts", 'export * from "./orders.controller.js";\n', "npx oxlint src/orders/probe.methods.ts", "no-restricted-imports");
       }
       dockerBuild(app, block("devops/references/docker.md", /dist\/server\.js/).replace("dist/server.js", "dist/main.js"), "nest");
     },
@@ -252,7 +340,9 @@ it("lets public routes through and guards the rest", async () => {
       const lintConfig = JSON.parse(readFileSync(join(app, ".oxlintrc.json"), "utf8"));
       const extra = JSON.parse(block("react/references/i18n.md", /jsPlugins/));
       write(app, ".oxlintrc.json", JSON.stringify({ ...lintConfig, ...extra, rules: { ...lintConfig.rules, ...extra.rules } }, null, 2));
+      addOxlintOverrides(app, "react-vite/references/project-structure.md");
       nodeChecks(app);
+      mustFail(app, "src/lib/probe.ts", 'export * from "../features/orders/api";\n', "npx oxlint src/lib/probe.ts", "no-restricted-imports");
       write(app, "src/Hardcoded.tsx", "export function Hardcoded() {\n  return <p>Hello world</p>;\n}\n");
       let caught = false;
       try {
@@ -262,6 +352,18 @@ it("lets public routes through and guards the rest", async () => {
       }
       if (!caught) throw new Error("A hardcoded string was not reported");
       rmSync(join(app, "src/Hardcoded.tsx"));
+
+      // react/conventions.md: the same code with every request under src/services.
+      if (existsSync(join(skills, "react/conventions.md"))) {
+        mkdirSync(join(app, "src/services"));
+        renameSync(join(app, "src/lib/api.ts"), join(app, "src/services/http.ts"));
+        renameSync(join(app, "src/features/orders/api.ts"), join(app, "src/services/order.service.ts"));
+        edit(app, "src/services/http.ts", '"./env"', '"@/lib/env"');
+        edit(app, "src/services/order.service.ts", '"@/lib/api"', '"./http"');
+        edit(app, "src/services/order.service.ts", '"./schema"', '"@/features/orders/schema"');
+        edit(app, "src/features/orders/hooks/useOrders.ts", '"../api"', '"@/services/order.service"');
+        nodeChecks(app);
+      }
       write(app, "nginx.conf", block("devops/references/docker.md", /^# nginx\.conf/));
       dockerBuild(app, block("devops/references/docker.md", /nginx-unprivileged/), "vite");
     },
@@ -285,11 +387,14 @@ it("lets public routes through and guards the rest", async () => {
       edit(app, "eslint.config.mjs", "const eslintConfig", [
         'import prettier from "eslint-config-prettier/flat";',
         block("react-nextjs/references/i18n.md", /^import i18next/).replace("// inside defineConfig([...])\n", ""),
+        block("react-nextjs/references/project-structure.md", /const boundaries/).replace("// inside defineConfig([...])\n", ""),
         "const eslintConfig",
       ].join("\n"));
-      edit(app, "eslint.config.mjs", "]);", "  noLiteralStrings,\n  prettier,\n]);");
+      edit(app, "eslint.config.mjs", "]);", "  noLiteralStrings,\n  ...boundaries,\n  prettier,\n]);");
       edit(app, "next.config.ts", "cacheComponents: true,", 'cacheComponents: true, output: "standalone",');
       nodeChecks(app);
+      mustFail(app, "src/lib/probe.ts", 'export * from "../features/orders/data";\n', "npx eslint src/lib/probe.ts", "no-restricted-imports");
+      mustFail(app, "src/features/orders/probe.ts", 'export * from "@/app/[locale]/page";\n', "npx eslint src/features/orders/probe.ts", "no-restricted-imports");
       dockerBuild(app, block("devops/references/docker.md", /\.next\/standalone/), "next");
     },
   },
@@ -297,38 +402,42 @@ it("lets public routes through and guards the rest", async () => {
   fastapi: {
     needs: ["python", "python-fastapi", "devops"],
     check(work) {
-      run(work, "uv init --no-package --python 3.13 app");
-      const app = join(work, "app");
-      rmSync(join(app, "main.py"));
-      runAll(app, commands("python-fastapi/references/project-structure.md"));
+      const app = fastapiProject(work);
       runAll(app, commands("python-fastapi/references/database.md"));
-      runAll(app, commands("python-fastapi/references/testing.md"));
-      runAll(app, commands("python-fastapi/references/auth.md"));
       appendFileSync(join(app, "pyproject.toml"), `\n${block("python-fastapi/references/project-structure.md", /^\[tool\.ruff\]/)}`);
-      extract(app, [
-        ...["project-structure", "database", "best-practices", "testing", "auth"].map((n) => `python-fastapi/references/${n}.md`),
-        "python-fastapi/conventions.md",
-      ]);
-      for (const dir of readdirSync(join(app, "app"), { recursive: true, withFileTypes: true }).filter((e) => e.isDirectory())) {
-        appendFileSync(join(dir.parentPath, dir.name, "__init__.py"), "");
-      }
-      appendFileSync(join(app, "app/__init__.py"), "");
+      extract(app, ["project-structure", "database", "best-practices", "testing", "auth"].map((n) => `python-fastapi/references/${n}.md`));
+      addInitFiles(app);
       // "Wiring" in auth.md
       edit(app, "app/core/config.py", "mongodb_db_name: str", "mongodb_db_name: str\n    jwt_secret: str = Field(min_length=32)");
       edit(app, "app/core/config.py", "from functools import lru_cache\n\n", "from functools import lru_cache\n\nfrom pydantic import Field\n");
       edit(app, "app/main.py", "    yield\n", "    app.state.auth_service = AuthService(MemoryAuthStore(), get_settings().jwt_secret)\n    yield\n");
       edit(app, "app/main.py", '    app.include_router(users_router, prefix="/api/v1")\n', '    app.include_router(users_router, prefix="/api/v1")\n    app.include_router(auth_router, prefix="/api/v1")\n');
       edit(app, "app/main.py", "from app.core.errors", "from app.auth.router import router as auth_router\nfrom app.auth.service import AuthService, MemoryAuthStore\nfrom app.core.config import get_settings\nfrom app.core.errors");
-      // Placeholder values. Nothing connects.
-      env = { ...env, MONGODB_URI: "mongodb://unused.invalid", MONGODB_DB_NAME: "unused_test", JWT_SECRET: "test-secret-that-is-at-least-32-bytes" };
-      runAll(app, ["uv run ruff check --fix .", "uv run ruff format .", "uv lock"]);
-      runAll(app, ciSteps("Python"));
-      if (existsSync(join(app, "app/models/soft_delete.py"))) {
-        write(app, "check_soft_delete.py", readFileSync(join(root, "scripts/check-soft-delete.py"), "utf8"));
-        run(app, "uv run python -m check_soft_delete");
-      }
+      edit(app, "pyproject.toml", 'containers = ["app.users"]', 'containers = ["app.users", "app.auth"]');
+      pythonChecks(app);
+      mustFail(app, "app/users/models.py", `${readFileSync(join(app, "app/users/models.py"), "utf8")}\nfrom app.users import router  # noqa\n`, "uv run lint-imports", "BROKEN");
       run(app, 'uv run python -c "import app.core.mongo, app.core.database"');
       dockerBuild(app, block("devops/references/docker.md", /app\.main:app/), "python");
+    },
+  },
+
+  "fastapi-conventions": {
+    needs: ["python", "python-fastapi", "python-fastapi/conventions.md", "python-fastapi/conventions-examples.md"],
+    check(work) {
+      const app = fastapiProject(work);
+      runAll(app, commands("python-fastapi/conventions-examples.md"));
+      // The tool settings of the references, with the import contract of this layout.
+      const settings = block("python-fastapi/references/project-structure.md", /^\[tool\.ruff\]/).split("[tool.importlinter]")[0];
+      appendFileSync(join(app, "pyproject.toml"), `\n${settings}${block("python-fastapi/conventions-examples.md", /^\[tool\.importlinter\]/)}`);
+      extract(app, ["python-fastapi/conventions.md", "python-fastapi/conventions-examples.md"]);
+      addInitFiles(app);
+      pythonChecks(app);
+      mustFail(app, "app/methods/probe.py", "from app.controllers import user  # noqa\n", "uv run lint-imports", "BROKEN");
+      for (const script of ["check-soft-delete", "check-auth-flow"]) {
+        const module = script.replaceAll("-", "_");
+        write(app, `${module}.py`, readFileSync(join(root, `scripts/${script}.py`), "utf8"));
+        run(app, `uv run python -m ${module}`);
+      }
     },
   },
 
@@ -387,6 +496,9 @@ if (query.error()) throw query.error();
       }
       appendFileSync(join(app, ".gitignore"), "untranslated.json\n");
       runAll(app, ["flutter gen-l10n", "dart format .", "flutter analyze", "flutter test"]);
+      const architecture = "flutter test test/architecture_test.dart";
+      mustFail(app, "lib/core/probe.dart", "export '../features/orders/domain/order.dart';\n", architecture, "core must not depend on features");
+      mustFail(app, "lib/features/orders/data/probe.dart", "import 'package:my_app/features/orders/presentation/orders_screen.dart';\n", architecture, "data must not depend on presentation");
       write(app, ".githooks/pre-commit", block("flutter/references/git-hooks.md", /^#!\/bin\/sh/));
       runAll(app, ["chmod +x .githooks/pre-commit", "git config core.hooksPath .githooks", "git add -A"]);
       run(app, "git -c user.name=check -c user.email=check@example.invalid commit -q -m check");

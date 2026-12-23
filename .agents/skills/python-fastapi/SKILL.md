@@ -17,6 +17,12 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - `async def` only with async libraries; blocking code goes in a plain `def` route (run in a thread pool).
 - Settings via `pydantic-settings`; secrets have no defaults.
 
+## Structure
+
+Default: one package per domain, `app/<domain>/` with `router.py` -> `service.py` -> `models.py` and `schemas.py`, plus `app/core/`. Read `references/project-structure.md` before creating a file.
+
+With `conventions.md`, its layout (`routes/` -> `controllers/` -> `methods/` -> `models/`) replaces this one, and code comes from `conventions-examples.md`.
+
 ## References
 
 | Task | Read |

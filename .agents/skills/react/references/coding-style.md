@@ -2,15 +2,30 @@
 
 ## Component shape
 
+A feature keeps its types and schemas in `schema.ts`, so components, hooks and requests can share them:
+
+```ts
+// src/features/orders/schema.ts
+import type { TFunction } from "i18next";
+import { z } from "zod";
+
+export const orderSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  status: z.enum(["pending", "paid"]),
+});
+export type Order = z.infer<typeof orderSchema>;
+
+export const createOrderFormSchema = (t: TFunction) =>
+  z.object({ title: z.string().trim().min(1, t("title_required")) });
+export type OrderFormValues = z.infer<ReturnType<typeof createOrderFormSchema>>;
+```
+
 ```tsx
 // src/features/orders/components/OrderList.tsx
 import { useTranslation } from "react-i18next";
 
-export interface Order {
-  id: string;
-  title: string;
-  status: "pending" | "paid";
-}
+import type { Order } from "../schema";
 
 interface OrderListProps {
   orders: Order[];

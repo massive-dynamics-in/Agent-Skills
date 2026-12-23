@@ -10,6 +10,44 @@ const problems = [];
 
 const skills = readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory());
 
+// Where the code examples of each skill may live, so they cannot drift from its layout.
+// `conventions` covers conventions*.md, `references` the other files.
+const CONFIG = /^(\.[\w./-]+|[\w-]+(\.config)?\.(json|yaml|toml|conf|mjs|mts|ts))$/;
+const LAYOUTS = {
+  flutter: { references: /^(lib\/(main\.dart$|(app|core|l10n)\/|features\/\w+\/(data|domain|presentation)\/)|(test|integration_test|pigeons|android|ios)\/)/ },
+  mongodb: { references: /^(src\/(config|models|repositories)\/|tests\/)/ },
+  nodejs: { references: /^(src\/(config|utils)\/|tests\/)/ },
+  "nodejs-express": {
+    references: /^(src\/((app|server)\.ts$|(config|controllers|middlewares|routes|schemas|services|utils)\/)|tests\/)/,
+    conventions: /^(src\/((app|server)\.ts$|(config|controllers|methods|middlewares|models|routes|schemas|utils)\/)|tests\/)/,
+  },
+  "nodejs-nestjs": {
+    references: /^(src\/((main|app\.module)\.ts$|common\/|config\/|[\w-]+\/((dto|entities)\/|[\w-]+\.(module|controller|service)(\.spec)?\.ts$))|test\/)/,
+    conventions: /^(src\/(configure-app\.ts$|common\/|config\/|[\w-]+\/(dto\/|[\w-]+\.(module|controller|methods|model)\.ts$))|test\/)/,
+  },
+  postgresql: { references: /^(src\/(db|repositories)\/|tests\/)/, conventions: /^src\/db\// },
+  "python-fastapi": {
+    references: /^(app\/(main\.py$|core\/|[a-z_]+\/(router|service|schemas|models)\.py$)|tests\/)/,
+    conventions: /^(app\/(main\.py$|(routes|controllers|methods|models|utils)\/)|tests\/)/,
+  },
+  react: { references: /^src\/(components\/(ui|common)\/|features\/[\w-]+\/((components|hooks)\/|(api|schema)\.ts$)|(hooks|lib|stores|i18n|test|types|pages)\/)/ },
+  "react-nextjs": { references: /^src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib)\/)/ },
+  "react-vite": { references: /^src\/((main|router)\.tsx$|vite-env\.d\.ts$|(layouts|pages|lib|i18n)\/)/ },
+};
+
+function checkLayout(name, dir, report) {
+  if (!LAYOUTS[name]) return;
+  for (const file of readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".md"))) {
+    const kind = file.startsWith("conventions") ? "conventions" : "references";
+    const text = readFileSync(join(dir, file), "utf8");
+    for (const [, path] of text.matchAll(/^```\w+\n(?:\/\/|#) ([\w./[\]-]+\.\w+)/gm)) {
+      if (!CONFIG.test(path) && !LAYOUTS[name][kind]?.test(path)) {
+        report(`${file}: example ${path} is outside the ${kind} layout`);
+      }
+    }
+  }
+}
+
 for (const { name } of skills) {
   const dir = join(skillsDir, name);
   const report = (message) => problems.push(`${name}: ${message}`);
@@ -36,6 +74,13 @@ for (const { name } of skills) {
     if (description.includes(": ") || description.includes(" #")) report("description is not a safe plain YAML value");
   }
   if (text.split("\n").length > 500) report("SKILL.md is over 500 lines");
+  checkLayout(name, dir, report);
+  const conventions = join(dir, "conventions.md");
+  if (existsSync(join(dir, "conventions-examples.md")) && existsSync(conventions)) {
+    if (!readFileSync(conventions, "utf8").includes("conventions-examples.md")) {
+      report("conventions.md does not point to conventions-examples.md");
+    }
+  }
 
   for (const [, path] of text.matchAll(/`(references\/[\w./-]+\.md)`/g)) {
     // A path mentioned as another skill's file is checked against every skill.

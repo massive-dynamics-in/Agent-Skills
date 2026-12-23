@@ -21,6 +21,10 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 - Secrets stay in server code; only `NEXT_PUBLIC_*` reaches the browser.
 - Request interception is `proxy.ts` (formerly `middleware.ts`).
 
+## Structure
+
+`src/app/` is routing only, route-private components go in `_components/`, domain logic and data access in `src/features/<domain>/`, shared code in `components/` and `lib/`. Read `references/project-structure.md` before creating a file.
+
 ## References
 
 | Task | Read |

@@ -30,6 +30,24 @@ Run `npx prettier --write .` once before the first commit, so the CI format chec
 
 In `eslint.config.mjs`, import `prettier` from `eslint-config-prettier/flat` and add it as the last config entry.
 
+Add these entries too, so shared code cannot depend on features or routes:
+
+```js
+// inside defineConfig([...])
+const boundaries = [
+  {
+    files: ["src/{components,lib}/**"],
+    rules: { "no-restricted-imports": ["error", { patterns: ["**/features/**", "**/app/**"] }] },
+  },
+  {
+    files: ["src/features/**"],
+    rules: { "no-restricted-imports": ["error", { patterns: ["**/app/**"] }] },
+  },
+];
+```
+
+Spread it in with `...boundaries`.
+
 ## Layout
 
 ```
@@ -48,10 +66,17 @@ src/
 │   └── api/webhooks/route.ts
 ├── components/               # shared UI
 ├── i18n/                     # next-intl config and locales/
-├── features/                 # domain logic and components
-├── lib/                      # server and shared utilities
+├── features/                 # domain logic, data access and shared domain components
+├── lib/                      # utilities used across domains
 └── proxy.ts
 ```
+
+## Where code goes
+
+- `app/` holds routing: pages, layouts, actions and route handlers. Keep them thin.
+- A component used by one route goes in that route's `_components/`. Once a second route needs it, move it to `features/<domain>/components/`.
+- Data access and domain rules go in `features/<domain>/`, never in `app/`.
+- Dependencies point one way. `components/` and `lib/` never import from `features/` or `app/`, and `features/` never imports from `app/`.
 
 ## File conventions
 
@@ -73,7 +98,7 @@ import { notFound } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
-import { getOrder } from "@/lib/orders";
+import { getOrder } from "@/features/orders/data";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();

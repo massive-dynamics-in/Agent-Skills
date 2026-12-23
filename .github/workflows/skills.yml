@@ -28,14 +28,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [express, nestjs, vite, nextjs, fastapi, postgresql, mongodb, flutter]
+        target:
+          - express
+          - express-conventions
+          - nestjs
+          - vite
+          - nextjs
+          - fastapi
+          - fastapi-conventions
+          - postgresql
+          - mongodb
+          - flutter
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: astral-sh/setup-uv@v10.4.2
-        if: matrix.target == 'fastapi'
+        if: startsWith(matrix.target, 'fastapi')
       - uses: subosito/flutter-action@v2
         if: matrix.target == 'flutter'
         with:

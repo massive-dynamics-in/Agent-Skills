@@ -10,9 +10,11 @@
 // src/lib/env.ts
 import { z } from "zod";
 
-export const env = z
+const parsed = z
   .object({ VITE_API_URL: z.string().min(1).default("/api/v1") })
   .parse(import.meta.env);
+
+export const env = { apiUrl: parsed.VITE_API_URL };
 ```
 
 ```ts

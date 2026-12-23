@@ -4,17 +4,24 @@ These override the rest of the `python-fastapi` skill. Default stack: FastAPI, B
 
 ## Folder layout (by layer, instead of by domain)
 
+Code for this layout is in `conventions-examples.md`. Use it instead of the examples in `references/`, which follow the domain layout.
+
 ```
 app/
-├── main.py          app, lifespan (init Beanie), routers
-├── models/          database models and Pydantic schemas
+├── main.py          create_app, routers, error handlers
 ├── routes/          APIRouter per resource: paths, status codes, response_model
 ├── controllers/     request-level logic: call methods, raise HTTPException
-├── methods/         data access and business logic; return documents or None
-└── utils/           settings, db init, security, pagination
+├── methods/         business logic and data access; return documents or None
+├── models/          database models and Pydantic schemas
+└── utils/           settings, db lifespan, security, errors, pagination
+tests/
 ```
 
-Flow: route -> controller -> method -> model. Dependencies point one way. Methods do not raise `HTTPException`; controllers do not query the database. With Beanie, keep one list of all Documents in `utils/db.py`.
+- Flow: route -> controller -> method -> model. A layer imports only from the layers after it.
+- Never create `services/`, `repositories/`, `core/` or per-domain folders such as `app/users/`.
+- One file per domain with the same name in every folder (`routes/user.py`, `controllers/user.py`, `methods/user.py`, `models/user.py`).
+- Methods do not raise `HTTPException`; controllers do not query the database.
+- Keep one list of all Documents in `utils/db.py`.
 
 ## Database is provided by the user
 
@@ -142,31 +149,6 @@ class SoftDeleteDocument(DocumentWithSoftDelete):
         return await super().distinct(key, query, session, **kwargs)
 ```
 
-```python
-# app/models/user.py
-from typing import ClassVar
-
-from pydantic import EmailStr
-from pymongo import ASCENDING, IndexModel
-
-from app.models.soft_delete import SoftDeleteDocument
-
-
-class User(SoftDeleteDocument):
-    email: EmailStr
-
-    class Settings:
-        name = "users"
-        # Unique among active documents only, so a deleted email can be used again.
-        indexes: ClassVar = [
-            IndexModel(
-                [("email", ASCENDING)], unique=True, partialFilterExpression={"deleted": False}
-            ),
-            # Queries filter on deleted_at, so they cannot use the partial index above.
-            IndexModel([("email", ASCENDING), ("deleted_at", ASCENDING)]),
-        ]
-```
-
 | `mongoose-delete` | `SoftDeleteDocument` |
 |---|---|
 | `doc.delete(userId)` | `await doc.delete(user_id)` |
@@ -178,7 +160,7 @@ class User(SoftDeleteDocument):
 - `find(...).delete()` and `find_one(...).delete()` are still hard deletes. Do not use them.
 - Do not call `save()` on a deleted document. It tries to insert a duplicate. Call `restore()` first.
 - `fetch_links=True` also returns deleted linked documents. Check `is_deleted()` on them.
-- Do not use `Indexed(unique=True)` on these models. Use a partial index for uniqueness and a second index for lookups, as above.
+- Do not use `Indexed(unique=True)` on these models. Use a partial index for uniqueness and a second index for lookups, as `app/models/user.py` in `conventions-examples.md` does.
 - `Model.delete_where()` with no filter deletes everything. Never pass an unchecked filter.
 - Deleting a parent does not cascade. Handle children in the method layer.
 - Adding this to an existing collection needs a backfill of `deleted: false` before the index is created.

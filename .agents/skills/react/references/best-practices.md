@@ -14,10 +14,14 @@ Do not copy server data into a global store.
 
 ## Data fetching
 
+The shared client lives in `lib/`, each feature's requests in its `api.ts`, and hooks call those.
+
 ```ts
 // src/lib/api.ts
+import { env } from "./env"; // exports apiUrl, read from the framework's public env variable
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(`${env.apiUrl}${path}`, {
     ...init,
     headers: { "content-type": "application/json", ...init?.headers },
   });
@@ -29,23 +33,33 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 Validate responses with Zod when you do not control the API.
 
 ```ts
+// src/features/orders/api.ts
+import { api } from "@/lib/api";
+import type { Order } from "./schema";
+
+export const listOrders = (page: number, signal: AbortSignal) =>
+  api<Order[]>(`/orders?page=${page}`, { signal });
+
+export const createOrder = (input: { title: string }) =>
+  api<Order>("/orders", { method: "POST", body: JSON.stringify(input) });
+```
+
+```ts
 // src/features/orders/hooks/useOrders.ts
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
-import type { Order } from "../components/OrderList";
+import { createOrder, listOrders } from "../api";
 
 export function useOrders(page: number) {
   return useQuery({
     queryKey: ["orders", { page }],
-    queryFn: ({ signal }) => api<Order[]>(`/orders?page=${page}`, { signal }),
+    queryFn: ({ signal }) => listOrders(page, signal),
   });
 }
 
 export function useCreateOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: { title: string }) =>
-      api<Order>("/orders", { method: "POST", body: JSON.stringify(input) }),
+    mutationFn: createOrder,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["orders"] }),
   });
 }
@@ -62,22 +76,24 @@ npm install react-hook-form zod @hookform/resolvers
 ```tsx
 // src/features/orders/components/OrderForm.tsx
 import { zodResolver } from "@hookform/resolvers/zod";
-import type { TFunction } from "i18next";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { z } from "zod";
+import { createOrderFormSchema, type OrderFormValues } from "../schema";
 
-const createSchema = (t: TFunction) =>
-  z.object({ title: z.string().trim().min(1, t("title_required")) });
-type Values = z.infer<ReturnType<typeof createSchema>>;
+interface OrderFormProps {
+  onSubmit: (values: OrderFormValues) => Promise<void>;
+}
 
-export function OrderForm({ onSubmit }: { onSubmit: (values: Values) => Promise<void> }) {
+export function OrderForm({ onSubmit }: OrderFormProps) {
   const { t } = useTranslation();
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<Values>({ resolver: zodResolver(createSchema(t)), defaultValues: { title: "" } });
+  } = useForm<OrderFormValues>({
+    resolver: zodResolver(createOrderFormSchema(t)),
+    defaultValues: { title: "" },
+  });
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate>

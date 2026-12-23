@@ -30,7 +30,7 @@ Create a folder when its first file appears, not before.
 
 ## Dependency direction
 
-`routes -> controllers -> services -> repositories`. Lower layers never import upper ones. Services know nothing about HTTP, so jobs and scripts can reuse them.
+`routes -> controllers -> services -> repositories`. Lower layers never import upper ones, and the lint config below fails when they do. Services know nothing about HTTP, so jobs and scripts can reuse them.
 
 For large codebases, group by domain first (`src/modules/orders/{routes,controller,service,schema}.ts`) and keep the same layering inside each module. Pick one approach per project.
 
@@ -73,6 +73,23 @@ export default defineConfig(
     },
     // Allows async functions that implement an async contract without awaiting yet.
     rules: { "@typescript-eslint/require-await": "off" },
+  },
+  {
+    // Layers below the controllers never depend on HTTP code.
+    files: ["src/{services,methods,repositories,models}/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["express", "**/routes/*", "**/controllers/*", "**/middlewares/*"],
+              message: "This layer must not depend on HTTP code.",
+            },
+          ],
+        },
+      ],
+    },
   },
   {
     // Response bodies are `any` in HTTP tests.

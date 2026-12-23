@@ -4,6 +4,19 @@
 
 <!-- Replace with what you are building, the chosen stack and the run commands. -->
 
+## Repository layout
+
+- One app: it lives at the repository root.
+- Several apps: one folder each, such as `frontend/`, `backend/` and `mobile/`. Each has its own dependency file, config and tests, and no app imports another's source.
+- The root holds only what spans them, such as this file, the README, `.gitignore`, CI workflows and commit hooks.
+- The skills' paths are relative to an app's folder, not to the repository root.
+
+## Code organization
+
+- Before creating a file, read the layout of the skill that covers it, and put the file where that layout says.
+- One layout per app. Do not add a second folder for a job an existing folder already does.
+- When a project already has a different layout, follow the project.
+
 ## Skills
 
 Standards for this project live in `.agents/skills/<name>/SKILL.md`. (`.claude/skills` is a link to that folder.)

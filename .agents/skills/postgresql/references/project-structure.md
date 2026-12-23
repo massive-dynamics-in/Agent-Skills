@@ -1,5 +1,15 @@
 # Layout and setup
 
+A framework skill decides the folders. Use the layout below only when none applies, and never create both `repositories/` and `methods/`.
+
+| With | Connection | Tables | Queries |
+|---|---|---|---|
+| this skill alone | `src/db/client.ts` | `src/db/schema.ts` | `src/repositories/` |
+| `nodejs-express` conventions | `src/config/db.ts` | `src/models/` | `src/models/`, called by `src/methods/` |
+| `nodejs-nestjs` conventions | a database module | `<domain>/<name>.model.ts` | `<domain>/<name>.methods.ts` |
+| `python-fastapi`, domain layout | `app/core/database.py` | `app/<domain>/models.py` | `app/<domain>/service.py` |
+| `python-fastapi` conventions | `app/utils/db.py` | `app/models/` | `app/methods/` |
+
 ```
 src/
 ├── db/client.ts       # pool and ORM instance
@@ -109,9 +119,9 @@ export default defineConfig({
 ## Python (SQLAlchemy 2 + Alembic)
 
 ```
-app/db/session.py    # create_async_engine, async_sessionmaker
-app/db/models.py     # DeclarativeBase, Mapped[...] columns
-alembic/             # alembic init -t async alembic
+app/core/database.py    # create_async_engine, async_sessionmaker, DeclarativeBase
+app/<domain>/models.py  # Mapped[...] columns
+alembic/                # alembic init -t async alembic
 ```
 
 Use `Mapped[...]` with `mapped_column`, `select()` style queries, one `AsyncSession` per request, and `expire_on_commit=False`. If the `python-fastapi` skill is present, it shows the wiring.

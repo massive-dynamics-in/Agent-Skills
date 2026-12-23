@@ -7,7 +7,7 @@ uv init --no-package --python 3.13 my-api     # pin a version every dependency s
 cd my-api
 rm main.py
 uv add "fastapi[standard]" pydantic-settings
-uv add --dev ruff mypy pytest pytest-asyncio httpx asgi-lifespan
+uv add --dev ruff mypy pytest pytest-asyncio httpx asgi-lifespan import-linter
 ```
 
 Add to `pyproject.toml`, then set up the commit hook (the `python` skill's `references/git-hooks.md`):
@@ -32,7 +32,18 @@ pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "router -> service -> models -> schemas"
+type = "layers"
+layers = ["router", "service", "(models)", "(schemas)"]
+containers = ["app.users"]
 ```
+
+`uv run lint-imports` fails when a lower layer imports a higher one. Add each new domain to `containers`, and run it in CI and before finishing.
 
 uv does not stop you installing a release on a Python version it does not support, so check `requires-python` of key libraries before raising the pin.
 

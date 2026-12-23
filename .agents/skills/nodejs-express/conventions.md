@@ -2,22 +2,29 @@
 
 These override the rest of the `nodejs-express` skill.
 
+Code for this layout is in `conventions-examples.md`. Use it instead of the examples in `references/`, which follow the default layout.
+
 ## Folder layout
 
 ```
 src/
-├── routes/         Express routers, one file per domain
+├── server.ts       entry point
+├── app.ts          builds the app
+├── routes/         Express routers, one file per domain, plus index.ts
 ├── controllers/    request and response handling
-├── methods/        business logic and data access, called by controllers
-├── models/         database models
+├── methods/        business logic, called by controllers
+├── models/         database models and queries
+├── schemas/        Zod request schemas and inferred types
 ├── middlewares/    auth, validation, rate limiting, error handler
 ├── utils/          token helpers, error classes, logger, response helpers
 └── config/         env loading and database connection
+tests/
 ```
 
-- `methods/` takes the place of `services/`. Flow: route -> controller -> method -> model.
-- One file per domain, same base name in every folder (`models/user`, `methods/user`, `controllers/user`, `routes/user`).
-- Models are singular PascalCase; route paths are kebab-case plurals.
+- `methods/` takes the place of `services/` and `repositories/`. Never create those folders.
+- Flow: route -> controller -> method -> model. A layer imports only from the layers after it.
+- One file per domain with the same singular name in every folder (`schemas/user.ts`, `models/user.ts`, `methods/user.ts`, `controllers/user.ts`, `routes/user.ts`). This overrides the plural file names of the `nodejs` skill.
+- Model names are singular PascalCase; URL paths are kebab-case plurals (`/users`).
 
 ## API
 

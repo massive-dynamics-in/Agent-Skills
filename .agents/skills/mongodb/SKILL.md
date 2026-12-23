@@ -18,6 +18,10 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Schema changes that affect existing data ship with a migration.
 - Connection strings come from the environment. Confirm the target database before any command that writes, migrates or drops.
 
+## Structure
+
+A framework skill decides where files go. `references/project-structure.md` shows where connection, schemas and queries belong in each.
+
 ## References
 
 | Task | Read |

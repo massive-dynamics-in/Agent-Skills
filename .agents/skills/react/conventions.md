@@ -24,7 +24,24 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
 
 ## Services
 
-- All API calls live in `src/services/<resource>.service.ts`, using one shared client (`src/services/http.ts`). Components use hooks, hooks use services.
+```
+src/
+├── services/              all API calls
+│   ├── http.ts            the one shared client
+│   └── order.service.ts   requests for one resource
+├── features/orders/       components/  hooks/  schema.ts
+├── components/  hooks/  lib/  stores/  i18n/
+└── pages/ or app/
+```
+
+The examples in `references/` follow the default layout. Move these two files and keep everything else:
+
+| Example | Here |
+|---|---|
+| `src/lib/api.ts` | `src/services/http.ts` |
+| `src/features/orders/api.ts` | `src/services/order.service.ts` |
+
+- All API calls live in `src/services/<resource>.service.ts`, using one shared client (`src/services/http.ts`). Components use hooks, hooks use services. No `api.ts` inside features.
 - Base URL comes from env (`VITE_API_URL` or `NEXT_PUBLIC_API_URL`).
 - Do not invent endpoints or response shapes. Ask for the running backend URL and API docs, check real responses, then build. If it is unreachable, say so.
 
