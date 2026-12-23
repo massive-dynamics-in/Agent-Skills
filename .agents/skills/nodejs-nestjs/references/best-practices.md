@@ -113,6 +113,86 @@ ConfigModule.forRoot({ isGlobal: true }),   // in imports
 
 Every route then needs a token unless marked `@Public()`, including the generated `/` and any health check. For signup, hashing and refresh token rotation, follow the `security` skill if present.
 
+## Outbound calls
+
+Call other services with axios through `@nestjs/axios`, so the client is injected and easy to replace in tests. Register it in the module that uses it, with a base URL from configuration and a timeout.
+
+```bash
+npm install @nestjs/axios axios
+```
+
+```ts
+// src/rates/rates.service.ts
+import { HttpService } from "@nestjs/axios";
+import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { firstValueFrom } from "rxjs";
+
+export interface Rate {
+  code: string;
+  value: number;
+}
+
+@Injectable()
+export class RatesService {
+  constructor(private readonly http: HttpService) {}
+
+  async getRate(code: string): Promise<Rate> {
+    try {
+      const request = this.http.get<Rate>(`/rates/${encodeURIComponent(code)}`);
+      return (await firstValueFrom(request)).data;
+    } catch {
+      throw new ServiceUnavailableException("Rate service is unavailable");
+    }
+  }
+}
+```
+
+```ts
+// src/rates/rates.module.ts
+import { HttpModule } from "@nestjs/axios";
+import { Module } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { RatesService } from "./rates.service.js";
+
+@Module({
+  imports: [
+    HttpModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({ baseURL: config.getOrThrow<string>("RATES_URL"), timeout: 5000 }),
+    }),
+  ],
+  providers: [RatesService],
+  exports: [RatesService],
+})
+export class RatesModule {}
+```
+
+```ts
+// src/rates/rates.service.spec.ts
+import { HttpService } from "@nestjs/axios";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { of, throwError } from "rxjs";
+import { describe, expect, it, vi } from "vitest";
+import { RatesService } from "./rates.service.js";
+
+describe("RatesService", () => {
+  const get = vi.fn();
+  const service = new RatesService({ get } as unknown as HttpService);
+
+  it("returns the rate", async () => {
+    get.mockReturnValue(of({ data: { code: "EUR", value: 1 } }));
+
+    await expect(service.getRate("EUR")).resolves.toEqual({ code: "EUR", value: 1 });
+  });
+
+  it("hides the other service's failure", async () => {
+    get.mockReturnValue(throwError(() => new Error("connect ECONNREFUSED")));
+
+    await expect(service.getRate("EUR")).rejects.toThrow(ServiceUnavailableException);
+  });
+});
+```
+
 ## Operations
 
 `app.enableShutdownHooks()`, health checks with `@nestjs/terminus`, structured logs with a request id, OpenAPI with `@nestjs/swagger`, queues with `@nestjs/bullmq`.

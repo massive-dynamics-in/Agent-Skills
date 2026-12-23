@@ -17,6 +17,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Derive during render. Do not store what can be computed, and do not use effects to sync state to state.
 - Server data lives in a data layer (TanStack Query or framework loaders), not in `useState` plus `useEffect`.
 - Every async view has loading, empty and error states.
+- Every screen works on desktop, tablet and mobile. Design and check all three; none is an afterthought (`references/best-practices.md`).
 - Semantic HTML, keyboard access and labelled controls are requirements, not polish.
 - Follow the Rules of Hooks and keep components pure.
 - Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.

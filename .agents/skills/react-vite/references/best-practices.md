@@ -41,7 +41,7 @@ npm run preview    # local check of the build
 ```
 
 - Static host or CDN with a fallback to `index.html` for client routes.
-- Cache `assets/*` for a year (`immutable`); never cache `index.html`.
+- Cache `assets/*` for a year (`immutable`); never cache `index.html`, `sw.js`, `registerSW.js` or `manifest.webmanifest`, or updates do not reach users.
 - Set security headers (CSP, `X-Content-Type-Options`) at the host.
 - The dev server and `preview` are not production servers.
 

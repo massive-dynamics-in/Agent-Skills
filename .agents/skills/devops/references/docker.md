@@ -100,6 +100,13 @@ server {
     try_files $uri =404;
   }
 
+  # A PWA's manifest; nginx has no content type for it.
+  location = /manifest.webmanifest {
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+    add_header X-Content-Type-Options nosniff always;
+  }
+
   location / {
     add_header Cache-Control "no-cache";
     add_header X-Content-Type-Options nosniff always;

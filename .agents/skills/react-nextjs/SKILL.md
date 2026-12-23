@@ -14,6 +14,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 ## Rules
 
 - **No hardcoded user-facing text**, including metadata and server action errors. Set up `next-intl` before the first page.
+- Set the app up as a PWA when scaffolding: installable, with icons and an offline page (`references/pwa.md`).
 - Set up the husky pre-commit hook when scaffolding (`references/project-structure.md`).
 - Server Components by default. Add `"use client"` only for state, effects, events or browser APIs, as low in the tree as possible.
 - `params`, `searchParams`, `cookies()` and `headers()` are async.
@@ -21,6 +22,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 - Secrets stay in server code; only `NEXT_PUBLIC_*` reaches the browser.
 - Request interception is `proxy.ts` (formerly `middleware.ts`).
 - Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.
+- Every screen works on desktop, tablet and mobile (the `react` skill's `references/best-practices.md`, "Responsive layout").
 
 ## Structure
 
@@ -32,6 +34,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 |---|---|
 | Layout and file conventions | `references/project-structure.md` |
 | Translations (set up first) | `references/i18n.md` |
+| Installable app, offline page | `references/pwa.md` |
 | Data, caching, mutations, security, performance | `references/best-practices.md` |
 | Tests | `references/testing.md` |
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scaffold each stack with the commands and code blocks in the skills, then run the checks
 // the skills ask for. A `*-conventions` target builds the layout a conventions.md switches to. Needs network access. Never starts or connects to a database.
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -21,7 +21,7 @@ function extract(cwd, paths, skip = [], only) {
   for (const path of paths) {
     if (/conventions(-examples)?\.md$/.test(path) && !existsSync(join(skills, path))) continue;
     for (const { body } of blocks(path)) {
-      const file = /^(?:\/\/|#) ([\w./[\]-]+\.(?:ts|tsx|mts|mjs|py|dart|json|arb|yaml|conf))\b/.exec(body)?.[1];
+      const file = /^(?:\/\/|#) ([\w./[\]-]+\.(?:ts|tsx|js|mts|mjs|py|dart|json|arb|yaml|conf))\b/.exec(body)?.[1];
       if (!file || skip.includes(file) || (only && !only.includes(file))) continue;
       mkdirSync(dirname(join(cwd, file)), { recursive: true });
       // Data files cannot hold the leading comment.
@@ -104,6 +104,26 @@ function addOxlintOverrides(cwd, path) {
 
 const hookCommands = () => commands("typescript/references/git-hooks.md", "Setup");
 
+/** The PWA section's setup: a logo, then the icons made from it. */
+function pwaIcons(app) {
+  // The create-vite template has one of these names, the shadcn template the other.
+  const icon = ["favicon.svg", "vite.svg"].find((name) => existsSync(join(app, "public", name)));
+  run(app, `cp public/${icon} public/logo.svg`);
+  const generate = /^npx pwa-assets-generator .+$/m.exec(md("react-vite/references/project-structure.md"))?.[0];
+  if (!generate) throw new Error("react-vite: no command to generate the icons");
+  run(app, generate);
+}
+
+/** The build must produce what makes the app installable, with every icon the manifest names. */
+function checkPwa(app) {
+  const manifest = JSON.parse(readFileSync(join(app, "dist/manifest.webmanifest"), "utf8"));
+  const files = ["sw.js", "apple-touch-icon-180x180.png", "favicon.ico", ...manifest.icons.map((icon) => icon.src)];
+  for (const file of files) {
+    if (!existsSync(join(app, "dist", file))) throw new Error(`PWA: dist/${file} is missing`);
+  }
+  if (!readFileSync(join(app, "dist/index.html"), "utf8").includes("manifest.webmanifest")) throw new Error("PWA: no manifest link");
+}
+
 /** Format once, as the setup steps say, then run the CI template. */
 function nodeChecks(cwd) {
   write(cwd, ".prettierignore", block("typescript/references/git-hooks.md", /^# \.prettierignore/));
@@ -128,6 +148,21 @@ function dockerBuild(cwd, dockerfile, name) {
   run(cwd, `docker image rm skills-check-${name}`);
 }
 
+/** Run the built app and ask for what a browser needs to install it. */
+function checkNextPwa(app) {
+  const port = 3999;
+  const get = (path) => `curl -fsS --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:${port}${path}`;
+  const server = spawn("npx", ["next", "start", "--port", String(port)], { cwd: app, env, stdio: "ignore", detached: true });
+  try {
+    const manifest = JSON.parse(run(app, get("/manifest.webmanifest")));
+    for (const path of ["/sw.js", "/en/offline", "/favicon.ico", ...manifest.icons.map((icon) => icon.src)]) {
+      run(app, `${get(path)} -o /dev/null`);
+    }
+  } finally {
+    process.kill(-server.pid);
+  }
+}
+
 // ---------- setup shared by two targets ----------
 
 /** A project with the Express setup commands run, before any code is written. */
@@ -136,6 +171,7 @@ function expressProject(work) {
   mkdirSync(app);
   runAll(app, ["git init -q", "npm init -y"]);
   runAll(app, commands("nodejs/references/project-structure.md"));
+  runAll(app, commands("nodejs/references/best-practices.md"));
   runAll(app, commands("nodejs-express/references/project-structure.md"));
   runAll(app, commands("nodejs-express/references/auth.md"));
   runAll(app, hookCommands());
@@ -179,7 +215,7 @@ const targets = {
       const app = expressProject(work);
       extract(app, [
         "typescript/references/tooling.md",
-        ...["project-structure", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`),
+        ...["project-structure", "best-practices", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`),
         ...["project-structure", "best-practices", "testing", "auth"].map((n) => `nodejs-express/references/${n}.md`),
       ]);
       // "Wiring" in auth.md
@@ -203,7 +239,7 @@ const targets = {
     check(work) {
       const app = expressProject(work);
       runAll(app, commands("nodejs-express/conventions-examples.md"));
-      extract(app, ["typescript/references/tooling.md", ...["project-structure", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`)]);
+      extract(app, ["typescript/references/tooling.md", ...["project-structure", "best-practices", "runtime", "testing"].map((n) => `nodejs/references/${n}.md`)]);
       // The files conventions-examples.md says to take from the references unchanged.
       extract(app, ["project-structure", "best-practices", "auth"].map((n) => `nodejs-express/references/${n}.md`), [], [
         "src/app.ts",
@@ -332,6 +368,7 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, ["git init -q", "npm install"]);
       runAll(app, commands("react-vite/references/project-structure.md"));
       runAll(app, commands("react/references/i18n.md", "Setup"));
+      runAll(app, commands("react/references/best-practices.md", "Data fetching"));
       runAll(app, commands("react/references/best-practices.md", "Forms"));
       runAll(app, commands("react/references/testing.md"));
       runAll(app, commands("react/references/i18n.md", "Catch hardcoded strings"));
@@ -342,6 +379,7 @@ it("lets public routes through and guards the rest", async () => {
         const paths = '"paths": { "@/*": ["./src/*"] },';
         edit(app, file, anchor, file === "tsconfig.json" ? `{\n  "compilerOptions": { ${paths.slice(0, -1)} },` : `${anchor}\n    ${paths}`);
       }
+      pwaIcons(app);
       rmSync(join(app, "src/App.tsx"));
       rmSync(join(app, "src/App.css"), { force: true });
       extract(app, [
@@ -356,6 +394,7 @@ it("lets public routes through and guards the rest", async () => {
       write(app, ".oxlintrc.json", JSON.stringify({ ...lintConfig, ...extra, rules: { ...lintConfig.rules, ...extra.rules } }, null, 2));
       addOxlintOverrides(app, "react-vite/references/project-structure.md");
       nodeChecks(app);
+      checkPwa(app);
       mustFail(app, "src/lib/probe.ts", 'export * from "../features/orders/api";\n', "npx oxlint src/lib/probe.ts", "no-restricted-imports");
       write(app, "src/Hardcoded.tsx", "export function Hardcoded() {\n  return <p>Hello world</p>;\n}\n");
       let caught = false;
@@ -391,6 +430,7 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, ["npx shadcn@latest add dialog"]);
       runAll(app, commands("react-vite/references/project-structure.md"));
       runAll(app, commands("react/references/i18n.md", "Setup"));
+      runAll(app, commands("react/references/best-practices.md", "Data fetching"));
       runAll(app, commands("react/references/best-practices.md", "Forms"));
       runAll(app, commands("react/references/testing.md"));
       runAll(app, commands("react/references/i18n.md", "Catch hardcoded strings"));
@@ -400,7 +440,11 @@ it("lets public routes through and guards the rest", async () => {
       rmSync(join(app, "src/App.tsx"));
       // "Keep the generated vite.config.ts" and add the proxy.
       extract(app, ["project-structure", "best-practices", "testing"].map((n) => `react-vite/references/${n}.md`), ["vite.config.ts"]);
-      edit(app, "vite.config.ts", "plugins: [react(), tailwindcss()],", 'plugins: [react(), tailwindcss()],\n  server: { proxy: { "/api": "http://localhost:3000" } },');
+      const pwa = /^ {4}VitePWA\(\{[\s\S]*?^ {4}\}\),/m.exec(md("react-vite/references/project-structure.md"))?.[0];
+      if (!pwa) throw new Error("react-vite: no VitePWA plugin in vite.config.ts");
+      edit(app, "vite.config.ts", "plugins: [react(), tailwindcss()],", `plugins: [\n    react(),\n    tailwindcss(),\n${pwa}\n  ],\n  server: { proxy: { "/api": "http://localhost:3000" } },`);
+      edit(app, "vite.config.ts", 'import { defineConfig } from "vite"', 'import { defineConfig } from "vite"\nimport { VitePWA } from "vite-plugin-pwa"');
+      pwaIcons(app);
       extract(app, ["coding-style", "best-practices", "i18n", "testing"].map((n) => `react/references/${n}.md`));
       extract(app, ["react/conventions-examples.md"]);
       // The files conventions-examples.md replaces.
@@ -426,6 +470,7 @@ it("lets public routes through and guards the rest", async () => {
       edit(app, "src/i18n/locales/en.json", "{", '{\n  "close": "Close",');
 
       nodeChecks(app);
+      checkPwa(app);
       for (const dir of ["lib", "services"]) {
         mustFail(app, `src/${dir}/probe.ts`, 'export * from "../features/orders/schema";\n', `npx eslint src/${dir}/probe.ts`, "no-restricted-imports");
       }
@@ -453,10 +498,17 @@ it("lets public routes through and guards the rest", async () => {
       runAll(app, commands("react-nextjs/references/project-structure.md"));
       runAll(app, commands("react-nextjs/references/i18n.md"));
       runAll(app, commands("react-nextjs/references/testing.md"));
+      runAll(app, commands("react-nextjs/references/best-practices.md", "Calling APIs"));
+      runAll(app, commands("react-nextjs/references/pwa.md"));
       runAll(app, hookCommands());
+      // "Icons" in pwa.md: one of the template's SVGs stands in for the logo.
+      run(app, `cp public/${readdirSync(join(app, "public")).find((name) => name.endsWith(".svg"))} public/logo.svg`);
+      const icons = [...md("react-nextjs/references/pwa.md").matchAll(/^(?:npx pwa-assets-generator|mv) .+$/gm)];
+      if (icons.length !== 3) throw new Error("react-nextjs: expected the commands that generate and place the icons");
+      runAll(app, icons.map(([command]) => command));
       rmSync(join(app, "src/app/layout.tsx"));
       rmSync(join(app, "src/app/page.tsx"));
-      extract(app, ["project-structure", "i18n", "best-practices", "testing"].map((n) => `react-nextjs/references/${n}.md`));
+      extract(app, ["project-structure", "i18n", "best-practices", "testing", "pwa"].map((n) => `react-nextjs/references/${n}.md`));
       // Placeholders for what the skill leaves to the project.
       write(app, "src/lib/auth.ts", 'export async function requireUser() {\n  return { id: "u1" };\n}\n');
       write(app, "src/app/[locale]/page.tsx", 'import { useTranslations } from "next-intl";\n\nexport default function Home() {\n  const t = useTranslations();\n  return <h1>{t("app_name")}</h1>;\n}\n');
@@ -468,7 +520,12 @@ it("lets public routes through and guards the rest", async () => {
       ].join("\n"));
       edit(app, "eslint.config.mjs", "]);", "  noLiteralStrings,\n  ...boundaries,\n  prettier,\n]);");
       edit(app, "next.config.ts", "cacheComponents: true,", 'cacheComponents: true, output: "standalone",');
+      // "Render <ServiceWorker />" in pwa.md.
+      const layout = "src/app/[locale]/layout.tsx";
+      edit(app, layout, "<NextIntlClientProvider>{children}</NextIntlClientProvider>", "<NextIntlClientProvider>\n          <ServiceWorker />\n          {children}\n        </NextIntlClientProvider>");
+      edit(app, layout, 'import "../globals.css";', 'import { ServiceWorker } from "@/components/common/ServiceWorker";\nimport "../globals.css";');
       nodeChecks(app);
+      checkNextPwa(app);
       mustFail(app, "src/lib/probe.ts", 'export * from "../features/orders/data";\n', "npx eslint src/lib/probe.ts", "no-restricted-imports");
       mustFail(app, "src/components/probe.tsx", 'export function Probe() {\n  return <input placeholder="Search" />;\n}\n', "npx eslint src/components/probe.tsx", "no-literal-string");
       mustFail(app, "src/features/orders/probe.ts", 'export * from "@/app/[locale]/page";\n', "npx eslint src/features/orders/probe.ts", "no-restricted-imports");

@@ -17,10 +17,22 @@ New projects built with them lint and format staged files before every commit: h
 | Database | `mongodb`, `postgresql` |
 | Shared | `api-design`, `security`, `testing`, `devops`, `git-workflow` |
 
-## Quick start
+## Install
+
+The repository is public, so every option below works from its link. None needs an account, except the GitHub CLI, which asks you to sign in.
+
+| You want | Use |
+|---|---|
+| a new project with all the files | [Start a project](#start-a-project) |
+| skills in a project you already have | [`npx skills`](#add-to-an-existing-project) or [GitHub CLI](#add-to-an-existing-project) |
+| the skills in every Claude Code session | [Claude Code plugin](#claude-code-plugin) |
+
+You can also download the [ZIP](https://github.com/massive-dynamics-in/Agent-Skills/archive/refs/heads/main.zip).
+
+### Start a project
 
 ```bash
-git clone <this-repo-url> my-project
+git clone --depth 1 https://github.com/massive-dynamics-in/Agent-Skills.git my-project
 cd my-project
 rm -rf .git && git init
 
@@ -30,7 +42,7 @@ node scripts/setup.mjs --keep react-nextjs,nodejs-express,postgresql,security,te
 
 `--keep` also keeps what a skill builds on (`nodejs-express` brings `nodejs` and `typescript`). It shows what it will delete and asks first; add `--dry-run` to preview. Deleting folders in `.agents/skills/` by hand works too.
 
-Then edit `AGENTS.md` to describe your project, replace this README and `LICENSE` with your own, delete `.github/workflows/skills.yml` (it checks this repository's skills), and ask your agent to build.
+Then edit `AGENTS.md` to describe your project, replace this README and `LICENSE` with your own, delete `.github/workflows/skills.yml` (it checks this repository's skills) and `.claude-plugin/` (it publishes them), and ask your agent to build.
 
 Common picks:
 
@@ -43,6 +55,46 @@ Common picks:
 | Flutter app + Node API | `flutter,nodejs-express,mongodb` |
 
 Add `security,testing,devops,git-workflow` to any of them.
+
+### Add to an existing project
+
+With [`skills`](https://github.com/vercel-labs/skills) (needs Node.js). It asks which skills and which agents:
+
+```bash
+npx skills add massive-dynamics-in/Agent-Skills
+npx skills add massive-dynamics-in/Agent-Skills --skill react-nextjs react typescript
+npx skills add massive-dynamics-in/Agent-Skills --skill '*'    # all of them
+```
+
+Add `-g` to install for your user instead of one project.
+
+With the [GitHub CLI](https://cli.github.com) (`gh skill` is in preview). The skills are in a hidden folder, so it needs a flag:
+
+```bash
+gh skill install massive-dynamics-in/Agent-Skills --allow-hidden-dirs
+gh skill install massive-dynamics-in/Agent-Skills --allow-hidden-dirs --all --agent claude-code
+```
+
+Both copy skills only, not `AGENTS.md` or the setup script. A skill that builds on another does not bring it along, so pick those too: `react-vite` and `react-nextjs` need `react` and `typescript`, `nodejs-express` and `nodejs-nestjs` need `nodejs` and `typescript`, `python-fastapi` needs `python`.
+
+### Claude Code plugin
+
+Inside Claude Code:
+
+```
+/plugin marketplace add massive-dynamics-in/Agent-Skills
+/plugin install agent-skills-starter@massive-dynamics
+```
+
+On Claude Code 2.1.275 or later, one line does both:
+
+```
+/plugin install agent-skills-starter --marketplace massive-dynamics-in/Agent-Skills
+```
+
+The plugin holds all 17 skills, named like `agent-skills-starter:react`.
+
+Every way of installing brings each skill's optional `conventions.md`. See [Make them yours](#make-them-yours).
 
 ## Supported tools
 

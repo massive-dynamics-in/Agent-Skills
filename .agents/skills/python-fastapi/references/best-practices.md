@@ -51,7 +51,7 @@ def make_current_user_id(secret: str) -> Callable[..., str]:
 ## Performance
 
 - Never block the loop inside `async def`.
-- Reuse one `httpx.AsyncClient` created in `lifespan`, with timeouts.
+- Call other services with `httpx` (axios is JavaScript only): reuse one `httpx.AsyncClient` created in `lifespan`, with timeouts.
 - `BackgroundTasks` only for small fire-and-forget work; use a queue (arq, Celery) for anything that must not be lost.
 
 ## Deployment

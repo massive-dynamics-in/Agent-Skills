@@ -14,12 +14,62 @@
 
 ## Outbound calls
 
-```ts
-const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
-if (!res.ok) throw new Error(`Upstream returned ${res.status}`);
+Use axios, with one client per external service. It rejects on HTTP error statuses, and needs an explicit timeout because it has none by default. A project that already uses another client keeps it.
+
+```bash
+npm install axios
 ```
 
-Retry only idempotent operations, with exponential backoff, jitter and a cap. `fetch` does not reject on HTTP error statuses.
+```ts
+// src/utils/http.ts
+import axios from "axios";
+
+/** One client per external service: its base URL and a timeout. */
+export function createHttpClient(baseURL: string, timeout = 5000) {
+  return axios.create({ baseURL, timeout, headers: { accept: "application/json" } });
+}
+```
+
+```ts
+// tests/unit/http.test.ts
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHttpClient } from "../../src/utils/http.js";
+
+// A local server stands in for the other service. `/slow` never answers.
+const server = createServer((req, res) => {
+  if (req.url === "/slow") return;
+  res.statusCode = req.url === "/rates" ? 200 : 503;
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ eur: 1 }));
+});
+let baseURL: string;
+
+beforeAll(async () => {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => {
+  server.closeAllConnections();
+  server.close();
+});
+
+describe("createHttpClient", () => {
+  it("returns the body of a successful call", async () => {
+    const { data } = await createHttpClient(baseURL).get<{ eur: number }>("/rates");
+
+    expect(data).toEqual({ eur: 1 });
+  });
+
+  it("rejects on an error status and on a timeout", async () => {
+    await expect(createHttpClient(baseURL).get("/down")).rejects.toMatchObject({ response: { status: 503 } });
+    await expect(createHttpClient(baseURL, 50).get("/slow")).rejects.toMatchObject({ code: "ECONNABORTED" });
+  });
+});
+```
+
+Retry only idempotent operations, with exponential backoff, jitter and a cap.
 
 ## Streams
 

@@ -7,11 +7,12 @@ npm install
 npm install react-router @tanstack/react-query
 npm install i18next react-i18next i18next-browser-languagedetector
 npm install zod react-hook-form @hookform/resolvers
+npm install -D vite-plugin-pwa @vite-pwa/assets-generator
 npm pkg set scripts.typecheck="tsc -b"
 echo 24 > .nvmrc
 ```
 
-Set up `src/i18n/` before the first screen (the `react` skill's `references/i18n.md`), and replace the starter page's text and the `<title>` in `index.html`.
+Set up `src/i18n/` before the first screen (the `react` skill's `references/i18n.md`), and replace the starter page's text and the `<title>` in `index.html`. Then make the app installable ("PWA" below).
 
 ## Commit hook
 
@@ -84,9 +85,31 @@ Declare it once in tsconfig (`"paths": { "@/*": ["./src/*"] }`, in the root and 
 // vite.config.ts
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["favicon.ico", "apple-touch-icon-180x180.png"],
+      manifest: {
+        name: "My App",
+        short_name: "My App",
+        theme_color: "#ffffff",
+        background_color: "#ffffff",
+        display: "standalone",
+        icons: [
+          { src: "pwa-64x64.png", sizes: "64x64", type: "image/png" },
+          { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
+          { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
+          { src: "maskable-icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      // API calls go to the network: never answer them with the app shell.
+      workbox: { navigateFallbackDenylist: [/^\/api\//] },
+    }),
+  ],
   resolve: { tsconfigPaths: true },
   server: {
     proxy: { "/api": "http://localhost:3000" },
@@ -95,6 +118,29 @@ export default defineConfig({
 ```
 
 (`resolve.tsconfigPaths` is Vite 8; older versions use `resolve.alias`.) The dev proxy avoids CORS locally.
+
+## PWA
+
+The app is installable and its files load offline. `VitePWA` in the config above writes the manifest and the service worker at build time.
+
+Save the logo as `public/logo.svg` (square; until there is one, copy the template's own icon, `public/favicon.svg` or `public/vite.svg`, and say it is a placeholder), then generate the icons:
+
+```bash
+npx pwa-assets-generator --preset minimal-2023 public/logo.svg
+```
+
+Set the app's real name and colours in the manifest, and add to the `<head>` of `index.html`:
+
+```html
+<link rel="icon" href="/favicon.ico" sizes="48x48" />
+<link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+<meta name="theme-color" content="#ffffff" />
+```
+
+- Only the built files are cached. API responses are not: offline data is a separate decision, with its own rules for stale and private data.
+- A new version is downloaded in the background and used from the next page load.
+- Check it with `npm run build && npm run preview`; the service worker is off in `npm run dev`.
+- It needs HTTPS in production.
 
 ## Routing (React Router 7 and later)
 

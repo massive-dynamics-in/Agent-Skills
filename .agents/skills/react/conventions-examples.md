@@ -6,6 +6,7 @@ Companion to `conventions.md`. These replace the matching files in `references/`
 
 ```ts
 // src/services/http.ts
+import axios, { type AxiosRequestConfig } from "axios";
 import { env } from "@/lib/env"; // exports apiUrl, read from the framework's public env variable
 
 /** The `api-design` shapes. Keys inside `data` and `meta` are the backend's own. */
@@ -38,27 +39,25 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T, M>(path: string, init?: RequestInit): Promise<Success<T, M>> {
-  const res = await fetch(`${env.apiUrl}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...init?.headers },
-  });
-  if (res.status === 204) return { success: true, data: undefined as T, meta: {} as M };
-  const body = (await res.json().catch(() => null)) as Success<T, M> | Failure | null;
-  if (!res.ok || !body?.success) {
-    throw new ApiError(res.status, body?.success === false ? body.error.code : "UNKNOWN");
-  }
-  return body;
-}
+/** The one HTTP client. Add an auth token here with a request interceptor. */
+export const http = axios.create({ baseURL: env.apiUrl, timeout: 10_000 });
+
+// Every failure reaches the caller as an ApiError; a cancelled request stays cancelled.
+http.interceptors.response.use(undefined, (error: unknown) => {
+  if (axios.isCancel(error) || !axios.isAxiosError<Partial<Failure>>(error)) throw error;
+  const { response } = error;
+  const code = response ? (response.data?.error?.code ?? "UNKNOWN") : "NETWORK";
+  throw new ApiError(response?.status ?? 0, code);
+});
 
 /** The record from a successful call. */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await request<T, object>(path, init)).data;
+export async function api<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+  return (await http.request<Success<T>>({ url, ...config })).data.data;
 }
 
 /** One page of a list, with its totals in `meta`. */
-export function apiPage<T>(path: string, init?: RequestInit) {
-  return request<T[], PageMeta>(path, init);
+export async function apiPage<T>(url: string, config?: AxiosRequestConfig) {
+  return (await http.request<Success<T[], PageMeta>>({ url, ...config })).data;
 }
 ```
 
@@ -82,10 +81,10 @@ import type { Order } from "./order.schema";
 import { api, apiPage } from "./http";
 
 export const listOrders = (page: number, signal: AbortSignal) =>
-  apiPage<Order>(`/orders?page=${page}`, { signal });
+  apiPage<Order>("/orders", { params: { page }, signal });
 
 export const createOrder = (input: { title: string }) =>
-  api<Order>("/orders", { method: "POST", body: JSON.stringify(input) });
+  api<Order>("/orders", { method: "POST", data: input });
 ```
 
 ```ts
@@ -101,7 +100,7 @@ afterAll(() => server.close());
 
 describe("API client", () => {
   it("returns one page with its totals", async () => {
-    const page = await apiPage<{ title: string }>("/orders?page=1");
+    const page = await apiPage<{ title: string }>("/orders", { params: { page: 1 } });
 
     expect(page.data).toMatchObject([{ title: "Desk" }]);
     expect(page.meta).toEqual({ page: 1, limit: 20, total: 1 });

@@ -34,7 +34,7 @@ const LAYOUTS = {
     references: /^src\/(components\/(ui|common)\/|features\/[\w-]+\/((components|hooks)\/|(api|schema)\.ts$)|(hooks|lib|stores|i18n|test|types|pages)\/)/,
     conventions: /^src\/(main\.tsx$|services\/(http|[\w-]+\.(service|schema))(\.test)?\.ts$|features\/[\w-]+\/((components|hooks)\/[a-z0-9-]+\.tsx?$|schema\.ts$))/,
   },
-  "react-nextjs": { references: /^src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib)\/)/ },
+  "react-nextjs": { references: /^(src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib)\/)|public\/sw\.js$)/ },
   "react-vite": { references: /^src\/((main|router)\.tsx$|vite-env\.d\.ts$|(layouts|pages|lib|i18n)\/)/ },
 };
 
@@ -115,6 +115,20 @@ const claudeLink = join(root, ".claude", "skills");
 if (lstatSync(claudeLink, { throwIfNoEntry: false })) {
   if (!existsSync(claudeLink) || realpathSync(claudeLink) !== realpathSync(skillsDir)) {
     problems.push(".claude/skills is not a working link to .agents/skills: run node scripts/setup.mjs --link");
+  }
+}
+
+// The Claude Code plugin listing is optional. When present, its paths must exist.
+const marketplace = join(root, ".claude-plugin", "marketplace.json");
+if (existsSync(marketplace)) {
+  try {
+    for (const plugin of JSON.parse(readFileSync(marketplace, "utf8")).plugins) {
+      for (const path of plugin.skills) {
+        if (!existsSync(join(root, plugin.source, path))) problems.push(`marketplace.json: ${path} does not exist`);
+      }
+    }
+  } catch (error) {
+    problems.push(`marketplace.json: ${error.message}`);
   }
 }
 

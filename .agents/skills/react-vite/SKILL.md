@@ -14,8 +14,10 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 - Set up the husky pre-commit hook when scaffolding (`references/project-structure.md`).
 - Client env variables start with `VITE_` and are public. No secrets.
 - Lazy-load routes.
+- Set the app up as a PWA when scaffolding: installable, with icons and a service worker (`references/project-structure.md`, "PWA").
 - Vite does not type-check. Keep `tsc` in the build script.
 - Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.
+- Every screen works on desktop, tablet and mobile (the `react` skill's `references/best-practices.md`, "Responsive layout").
 
 ## Structure
 
@@ -25,7 +27,7 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 
 | Task | Read |
 |---|---|
-| Setup, layout, routing | `references/project-structure.md` |
+| Setup, layout, routing, PWA | `references/project-structure.md` |
 | Config, env, performance, deployment | `references/best-practices.md` |
 | Test setup | `references/testing.md` |
 

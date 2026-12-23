@@ -7,6 +7,22 @@
 - To nest server content inside a client wrapper, pass it as `children`.
 - Guard server-only modules with `import "server-only"`.
 
+## Calling APIs
+
+Use axios for calls to other services, from one client per API. Next's `fetch` cache options do not apply to it: cache the calling function with `use cache` instead.
+
+```bash
+npm install axios
+```
+
+```ts
+// src/lib/http.ts
+import axios from "axios";
+
+/** For Server Components and actions. The base URL is a server-only variable. */
+export const http = axios.create({ baseURL: process.env.API_URL, timeout: 10_000 });
+```
+
 ## Data access
 
 ```ts

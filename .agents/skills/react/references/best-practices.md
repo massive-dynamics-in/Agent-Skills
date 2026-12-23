@@ -14,10 +14,15 @@ Do not copy server data into a global store.
 
 ## Data fetching
 
-The shared client lives in `lib/`, each feature's requests in its `api.ts`, and hooks call those.
+Calls go through one axios client in `lib/`, each feature's requests live in its `api.ts`, and hooks call those. A project that already uses another client keeps it.
+
+```bash
+npm install axios @tanstack/react-query
+```
 
 ```ts
 // src/lib/api.ts
+import axios, { type AxiosRequestConfig } from "axios";
 import { env } from "./env"; // exports apiUrl, read from the framework's public env variable
 
 /** The `api-design` shapes. Keys inside `data` and `meta` are the backend's own. */
@@ -50,27 +55,25 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T, M>(path: string, init?: RequestInit): Promise<Success<T, M>> {
-  const res = await fetch(`${env.apiUrl}${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...init?.headers },
-  });
-  if (res.status === 204) return { success: true, data: undefined as T, meta: {} as M };
-  const body = (await res.json().catch(() => null)) as Success<T, M> | Failure | null;
-  if (!res.ok || !body?.success) {
-    throw new ApiError(res.status, body?.success === false ? body.error.code : "UNKNOWN");
-  }
-  return body;
-}
+/** The one HTTP client. Add an auth token here with a request interceptor. */
+export const http = axios.create({ baseURL: env.apiUrl, timeout: 10_000 });
+
+// Every failure reaches the caller as an ApiError; a cancelled request stays cancelled.
+http.interceptors.response.use(undefined, (error: unknown) => {
+  if (axios.isCancel(error) || !axios.isAxiosError<Partial<Failure>>(error)) throw error;
+  const { response } = error;
+  const code = response ? (response.data?.error?.code ?? "UNKNOWN") : "NETWORK";
+  throw new ApiError(response?.status ?? 0, code);
+});
 
 /** The record from a successful call. */
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  return (await request<T, object>(path, init)).data;
+export async function api<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+  return (await http.request<Success<T>>({ url, ...config })).data.data;
 }
 
 /** One page of a list, with its totals in `meta`. */
-export function apiPage<T>(path: string, init?: RequestInit) {
-  return request<T[], PageMeta>(path, init);
+export async function apiPage<T>(url: string, config?: AxiosRequestConfig) {
+  return (await http.request<Success<T[], PageMeta>>({ url, ...config })).data;
 }
 ```
 
@@ -82,10 +85,10 @@ import { api, apiPage } from "@/lib/api";
 import type { Order } from "./schema";
 
 export const listOrders = (page: number, signal: AbortSignal) =>
-  apiPage<Order>(`/orders?page=${page}`, { signal });
+  apiPage<Order>("/orders", { params: { page }, signal });
 
 export const createOrder = (input: { title: string }) =>
-  api<Order>("/orders", { method: "POST", body: JSON.stringify(input) });
+  api<Order>("/orders", { method: "POST", data: input });
 ```
 
 ```ts
@@ -155,6 +158,21 @@ export function OrderForm({ onSubmit }: OrderFormProps) {
 ```
 
 The server validates again; client validation is for feedback.
+
+## Responsive layout
+
+Design each screen for desktop, tablet and mobile together, and check all three before calling it done.
+
+| Size | Check at | Typical layout |
+|---|---|---|
+| mobile | 360 px wide | one column, navigation in a drawer |
+| tablet | 768 px | two columns where they help, collapsible sidebar |
+| desktop | 1280 px and wider | full sidebar, denser tables, a maximum line length |
+
+- Use fluid flex and grid layouts and the framework's breakpoints. No fixed pixel widths on containers.
+- Tailwind's unprefixed classes apply to every size and `md:`, `lg:` add to them. That is only how the CSS is written: the wide layouts are designed, not stretched.
+- Wide tables show fewer columns, scroll inside their own container or become cards on narrow screens. The page never scrolls sideways.
+- Targets are at least 44 px for touch, and nothing depends on hover alone.
 
 ## Performance
 

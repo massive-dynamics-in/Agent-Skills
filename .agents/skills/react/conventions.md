@@ -18,7 +18,8 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
 - Dependencies are installed by command, not by editing `package.json`.
 - `components/ui/` is CLI output. Change it only deliberately, or wrap it.
 - Do not add `baseUrl` to tsconfig; `paths` is enough and newer TypeScript rejects `baseUrl`.
-- Use theme tokens (`bg-background`, `text-muted-foreground`), not hard-coded colors. Merge classes with `cn()`. Mobile first.
+- Use theme tokens (`bg-background`, `text-muted-foreground`), not hard-coded colors. Merge classes with `cn()`.
+- Design every screen for desktop, tablet and mobile (`references/best-practices.md`, "Responsive layout").
 
 ## Vite: after scaffolding
 
@@ -62,7 +63,7 @@ src/
 Code for this layout is in `conventions-examples.md`. Use it instead of the matching examples in `references/`.
 
 - Dependencies point one way: features -> services -> `lib/`. A service never imports from a feature.
-- All API calls live in `src/services/<resource>.service.ts`, using one shared client (`src/services/http.ts`). Components use hooks, hooks use services. No `api.ts` inside features.
+- All API calls live in `src/services/<resource>.service.ts`, using one shared axios client (`src/services/http.ts`). Components use hooks, hooks use services. No `api.ts` inside features.
 - Base URL comes from env (`VITE_API_URL` or `NEXT_PUBLIC_API_URL`).
 - Do not invent endpoints or response shapes. Ask for the running backend URL and API docs, check real responses, then build. If it is unreachable, say so.
 

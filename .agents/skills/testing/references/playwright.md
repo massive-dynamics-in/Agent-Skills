@@ -31,4 +31,20 @@ test("a user can sign in", async ({ page }) => {
 - Stub third-party services with `page.route`.
 - In CI: `trace: "on-first-retry"`, upload the report, install browsers with `npx playwright install --with-deps`.
 
-Set `baseURL` and `webServer` in `playwright.config.ts`.
+Set `baseURL` and `webServer` in `playwright.config.ts`, and run web journeys at all three sizes (this is for Vite; for Next.js use port 3000 and `npm run start`):
+
+```ts
+// playwright.config.ts
+import { defineConfig, devices } from "@playwright/test";
+
+export default defineConfig({
+  testDir: "e2e",
+  use: { baseURL: "http://localhost:4173", trace: "on-first-retry" },
+  webServer: { command: "npm run build && npm run preview", url: "http://localhost:4173" },
+  projects: [
+    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "tablet", use: { ...devices["iPad (gen 7)"] } },
+    { name: "mobile", use: { ...devices["Pixel 7"] } },
+  ],
+});
+```

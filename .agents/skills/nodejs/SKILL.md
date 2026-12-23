@@ -12,7 +12,8 @@ Runtime baseline for backend code. Framework skills (Express, NestJS) build on i
 - Node.js LTS (24 or newer). Pin it in `.nvmrc` and `package.json` `engines`.
 - ESM (`"type": "module"`) with TypeScript.
 - Zod for validation, Pino for logs, Vitest for tests.
-- Prefer built-ins: `fetch`, `node:crypto`, `node:fs/promises`, `--env-file`, `--watch`, `AbortSignal.timeout`.
+- Call other services with axios (`references/best-practices.md`, "Outbound calls").
+- Prefer built-ins: `node:crypto`, `node:fs/promises`, `--env-file`, `--watch`, `AbortSignal.timeout`.
 
 ## Rules
 

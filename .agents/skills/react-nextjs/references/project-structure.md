@@ -63,12 +63,14 @@ src/
 │   │       ├── [id]/page.tsx
 │   │       ├── actions.ts    # "use server"
 │   │       └── _components/  # private to this route
+│   ├── manifest.ts  favicon.ico  apple-icon.png
 │   └── api/webhooks/route.ts
 ├── components/               # shared UI
 ├── i18n/                     # next-intl config and locales/
 ├── features/                 # domain logic, data access and shared domain components
 ├── lib/                      # utilities used across domains
 └── proxy.ts
+public/sw.js                  # service worker (references/pwa.md)
 ```
 
 ## Where code goes

@@ -75,6 +75,10 @@ ISO 8601 UTC timestamps, string ids, money as minor units plus currency code.
 
 Adding optional fields is safe. Removing, renaming, retyping, tightening validation or changing defaults is breaking: version it, and announce deprecations with `Deprecation` and `Sunset` headers.
 
+## Calling APIs
+
+One client per API, with a base URL, a timeout and error handling in one place: axios in JavaScript and TypeScript (frontend and backend), `httpx` in Python, `dio` in Flutter. An existing project keeps the client it has.
+
 ## Reliability
 
 - `Idempotency-Key` for payments and other side-effecting POSTs.

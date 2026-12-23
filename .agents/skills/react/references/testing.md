@@ -93,7 +93,7 @@ afterAll(() => server.close());
 
 describe("API client", () => {
   it("returns one page with its totals", async () => {
-    const page = await apiPage<{ title: string }>("/orders?page=1");
+    const page = await apiPage<{ title: string }>("/orders", { params: { page: 1 } });
 
     expect(page.data).toMatchObject([{ title: "Desk" }]);
     expect(page.meta).toEqual({ page: 1, limit: 20, total: 1 });

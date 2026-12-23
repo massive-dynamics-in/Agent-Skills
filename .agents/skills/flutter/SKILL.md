@@ -28,6 +28,7 @@ Riverpod for state and dependency injection, `go_router` for navigation, `dio` f
 - Every async screen has loading, empty and error states.
 - Secrets are never in the app bundle. Tokens go in secure storage, not preferences.
 - Test on both platforms; behaviour differs. Say which platforms you actually ran.
+- Layouts adapt to phones and tablets, in portrait and landscape.
 - Request a permission only when the feature needs it.
 
 ## Structure

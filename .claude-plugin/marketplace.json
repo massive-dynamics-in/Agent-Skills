@@ -1,0 +1,13 @@
+{
+  "name": "massive-dynamics",
+  "description": "Agent skills for full-stack projects",
+  "owner": { "name": "massive-dynamics" },
+  "plugins": [
+    {
+      "name": "agent-skills-starter",
+      "description": "Skills for TypeScript, Python, React, Next.js, Flutter, Node.js, Express, NestJS, FastAPI, MongoDB, PostgreSQL, API design, security, testing, DevOps and git",
+      "source": "./",
+      "skills": ["./.agents/skills/"]
+    }
+  ]
+}
