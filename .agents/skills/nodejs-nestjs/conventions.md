@@ -8,7 +8,7 @@ Code for this layout is in `conventions-examples.md`. Use it instead of the exam
 
 ```
 src/
-├── common/              guard, filter, envelope interceptor, pagination
+├── common/              guard, error filter, envelope, validation pipe, pagination
 ├── config/
 ├── configure-app.ts     global prefix and interceptor, shared with e2e tests
 └── orders/
@@ -32,93 +32,18 @@ src/
 
 - Plain REST only. No GraphQL, tRPC or gRPC.
 - Base path `/api/v1`.
-- Success: `{ "success": true, "data": {}, "meta": {} }`. Return `Paginated` from a list handler to fill `meta`.
+- Success: `{ "success": true, "data": {}, "meta": {} }`. List handlers take `page`/`limit` (default 20, maximum 100) and return `Paginated`, which fills `meta`.
 - Error: `{ "success": false, "error": { "code": "", "message": "", "details": [], "requestId": "" } }`.
 
-```ts
-// src/common/envelope.interceptor.ts
-import {
-  type CallHandler,
-  type ExecutionContext,
-  Injectable,
-  type NestInterceptor,
-} from "@nestjs/common";
-import { map, type Observable } from "rxjs";
-
-export class Paginated<T> {
-  constructor(
-    readonly items: T[],
-    readonly meta: { page: number; limit: number; total: number },
-  ) {}
-}
-
-@Injectable()
-export class EnvelopeInterceptor implements NestInterceptor {
-  intercept(
-    _context: ExecutionContext,
-    next: CallHandler,
-  ): Observable<unknown> {
-    return next.handle().pipe(
-      map((result: unknown) =>
-        result instanceof Paginated
-          ? {
-              success: true,
-              data: result.items as unknown[],
-              meta: result.meta,
-            }
-          : { success: true, data: result, meta: {} },
-      ),
-    );
-  }
-}
-```
+The envelope, error filter and pagination come from `common/` as in `references/project-structure.md`. Add the prefix:
 
 ```ts
 // src/configure-app.ts
 import type { INestApplication } from "@nestjs/common";
-import { EnvelopeInterceptor } from "./common/envelope.interceptor.js";
 
 /** Call from main.ts and from e2e tests. */
 export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix("api/v1");
-  app.useGlobalInterceptors(new EnvelopeInterceptor());
-}
-```
-
-For errors, use this in place of the filter in `references/best-practices.md`:
-
-```ts
-// src/common/api-exception.filter.ts
-import { randomUUID } from "node:crypto";
-import {
-  type ArgumentsHost,
-  Catch,
-  type ExceptionFilter,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from "@nestjs/common";
-import type { Request, Response } from "express";
-
-@Catch()
-export class ApiExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(ApiExceptionFilter.name);
-
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const http = host.switchToHttp();
-    const requestId = http.getRequest<Request>().header("x-request-id") ?? randomUUID();
-    const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    if (status >= 500) this.logger.error({ requestId, exception });
-
-    const body = exception instanceof HttpException && status < 500 ? exception.getResponse() : null;
-    const raw: unknown = typeof body === "object" && body && "message" in body ? body.message : body;
-    const details: unknown[] = Array.isArray(raw) ? raw : [];
-    const message = typeof raw === "string" ? raw : status < 500 ? "Invalid request" : "Something went wrong";
-    const error = { code: HttpStatus[status] ?? "ERROR", message, details, requestId };
-
-    const response = http.getResponse<Response>();
-    response.status(status).json({ success: false, error });
-  }
 }
 ```
 

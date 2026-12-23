@@ -32,6 +32,7 @@ tests/
 - Base path `/api/v1`.
 - Success: `{ "success": true, "data": {}, "meta": {} }`.
 - Error: `{ "success": false, "error": { "code": "", "message": "", "details": [], "requestId": "" } }`.
+- List endpoints take `page`/`limit` (default 20, maximum 100) and put `{ page, limit, total }` in `meta`.
 
 ## Auth
 

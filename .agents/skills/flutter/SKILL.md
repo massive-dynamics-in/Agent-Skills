@@ -23,7 +23,7 @@ Riverpod for state and dependency injection, `go_router` for navigation, `dio` f
 
 - **No hardcoded user-facing text, ever.** Every string comes from ARB files, set up before the first screen.
 - New projects format and analyze on every commit (`references/git-hooks.md`).
-- Create projects, add packages and generate code with the CLI (`flutter create`, `flutter pub add`), not by hand.
+- Create projects, add packages and generate code with the CLI (`flutter create`, `flutter pub add`), never by typing dependencies into `pubspec.yaml`.
 - Widgets show state; view models hold logic; repositories fetch data. No HTTP calls in widgets.
 - Every async screen has loading, empty and error states.
 - Secrets are never in the app bundle. Tokens go in secure storage, not preferences.

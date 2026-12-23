@@ -34,7 +34,9 @@ tests/
 ## API
 
 - 201 for create, 204 for delete, 404 for missing, 409 for duplicate keys.
-- List endpoints take `page`/`limit` (default 20, maximum 100).
+- Success: `{success: true, data, meta}`, as a `Success` or a `Page`. List endpoints take `page`/`limit` (default 20, maximum 100) and put `{page, limit, total}` in `meta`.
+- Error: `{success: false, error: {code, message, details, request_id}}`, unexpected ones included. Declare each route's error statuses with `error_responses()` so OpenAPI matches.
+- JSON keys are snake_case.
 
 ## Soft delete (Beanie)
 

@@ -32,7 +32,7 @@ Prefer the first-party module for the chosen store (`@nestjs/mongoose`, `@nestjs
 
 ## Errors
 
-Throw `NotFoundException`, `ConflictException`, `ForbiddenException` and so on. For non-HTTP contexts, throw domain errors and map them in a filter. Never leak internal messages.
+Throw `NotFoundException`, `ConflictException`, `ForbiddenException` and so on; `ApiExceptionFilter` (`references/project-structure.md`) sends them in the `api-design` shape. For non-HTTP contexts, throw domain errors and map them in a filter. Never leak internal messages.
 
 ## Security
 
@@ -40,7 +40,7 @@ Throw `NotFoundException`, `ConflictException`, `ForbiddenException` and so on. 
 - `@nestjs/throttler` for rate limiting, `helmet`, a CORS allowlist, body size limits.
 - Object-level checks belong in the service.
 
-## Auth guard and error filter
+## Auth guard
 
 ```bash
 npm install jose @nestjs/config
@@ -98,39 +98,6 @@ export class JwtAuthGuard implements CanActivate {
 }
 ```
 
-```ts
-// src/common/api-exception.filter.ts
-import {
-  type ArgumentsHost,
-  Catch,
-  type ExceptionFilter,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from "@nestjs/common";
-import type { Response } from "express";
-
-@Catch()
-export class ApiExceptionFilter implements ExceptionFilter {
-  private readonly logger = new Logger(ApiExceptionFilter.name);
-
-  catch(exception: unknown, host: ArgumentsHost): void {
-    const response = host.switchToHttp().getResponse<Response>();
-    const status = exception instanceof HttpException ? exception.getStatus() : 500;
-    if (status >= 500) this.logger.error(exception);
-
-    // Internal messages are never sent to the client.
-    const body = exception instanceof HttpException && status < 500 ? exception.getResponse() : null;
-    const raw: unknown = typeof body === "object" && body && "message" in body ? body.message : body;
-    const details: unknown[] = Array.isArray(raw) ? raw : [];
-    const message = typeof raw === "string" ? raw : status < 500 ? "Invalid request" : "Something went wrong";
-
-    const error = { code: HttpStatus[status] ?? "ERROR", message, details };
-    response.status(status).json({ error });
-  }
-}
-```
-
 Register them as providers in `AppModule`:
 
 ```ts
@@ -142,7 +109,6 @@ ConfigModule.forRoot({ isGlobal: true }),   // in imports
   useFactory: (config: ConfigService) => new TextEncoder().encode(config.getOrThrow<string>("JWT_SECRET")),
 },
 { provide: APP_GUARD, useClass: JwtAuthGuard },
-{ provide: APP_FILTER, useClass: ApiExceptionFilter },
 ```
 
 Every route then needs a token unless marked `@Public()`, including the generated `/` and any health check. For signup, hashing and refresh token rotation, follow the `security` skill if present.

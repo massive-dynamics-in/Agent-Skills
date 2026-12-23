@@ -27,27 +27,49 @@
 | 429 | rate limited, with `Retry-After` |
 | 500 | unexpected; no internal details |
 
-Pick 400 or 422 for validation and use it everywhere (FastAPI defaults to 422, NestJS to 400).
+Invalid input is 422. 400 is only for a request that cannot be parsed, such as malformed JSON.
+
+## Response shapes
+
+Every response with a body has one of two shapes, in every backend.
 
 ```json
-{ "data": {}, "meta": { "page": 1, "limit": 20, "total": 134 } }
+{ "success": true, "data": { "id": "1", "title": "Desk" }, "meta": {} }
 ```
 
 ```json
-{ "error": { "code": "VALIDATION_FAILED", "message": "Invalid request", "details": [], "requestId": "..." } }
+{ "success": true, "data": [], "meta": { "page": 1, "limit": 20, "total": 134 } }
 ```
 
-`code` is stable and machine-readable; `message` is for people. RFC 9457 Problem Details is a good alternative for public APIs.
+```json
+{ "success": false, "error": { "code": "VALIDATION_FAILED", "message": "Invalid request", "details": [{ "field": "email", "message": "Invalid email" }], "requestId": "..." } }
+```
+
+- `data` is the record or the array. `meta` is `{}` unless the response is a list.
+- `code` is stable and machine-readable; `message` is for developers, so a UI translates by `code`. Invalid input is `VALIDATION_FAILED`, an unexpected error `INTERNAL_SERVER_ERROR`.
+- `details` lists invalid fields, and is empty or omitted otherwise. `requestId` is the `x-request-id` header, or a new id.
+- Every error uses this shape, including unknown routes, rate limits and crashes. 204 has no body, and health checks are exempt.
+
+## Key casing
+
+Keys follow the backend's language. Never mix the two in one API; a client uses the keys its backend sends.
+
+| Backend | Keys | Examples |
+|---|---|---|
+| Express, NestJS, Next.js | camelCase | `createdAt`, `requestId`, `nextCursor` |
+| FastAPI and other Python | snake_case | `created_at`, `request_id`, `next_cursor` |
+
+The words `success`, `data`, `meta`, `error`, `page`, `limit` and `total` are the same in both. Query parameters and sort fields use the same casing as the keys.
 
 ## Pagination, filtering, sorting
 
-- Page: `?page=2&limit=20`. Cursor: `?cursor=abc&limit=20` returning `nextCursor`; prefer it for large or changing data.
+- Page: `?page=2&limit=20`, with `meta: { page, limit, total }`. Cursor, for large or changing data: `?cursor=abc&limit=20`, with `meta: { limit, nextCursor }`.
 - Default 20, maximum 100. Sorting is deterministic with a unique tiebreaker.
-- `?status=paid&sort=-createdAt`. Only allowlisted fields.
+- `?status=paid&sort=-createdAt` (`-created_at` from Python). Only allowlisted fields.
 
 ## Data formats
 
-JSON with one key casing (camelCase for JS clients), ISO 8601 UTC timestamps, string ids, money as minor units plus currency code.
+ISO 8601 UTC timestamps, string ids, money as minor units plus currency code.
 
 ## Compatibility
 

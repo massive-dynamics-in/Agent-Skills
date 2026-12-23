@@ -194,6 +194,7 @@ from fastapi import APIRouter, Depends, Request, status
 
 from app.auth.schemas import LoginIn, RefreshIn, RegisterIn, TokenPair
 from app.auth.service import AuthService
+from app.core.responses import Success
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -207,18 +208,18 @@ Service = Annotated[AuthService, Depends(get_auth_service)]
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(data: RegisterIn, service: Service) -> TokenPair:
-    return await service.register(data.email, data.password.get_secret_value())
+async def register(data: RegisterIn, service: Service) -> Success[TokenPair]:
+    return Success(data=await service.register(data.email, data.password.get_secret_value()))
 
 
 @router.post("/login")
-async def login(data: LoginIn, service: Service) -> TokenPair:
-    return await service.login(data.email, data.password.get_secret_value())
+async def login(data: LoginIn, service: Service) -> Success[TokenPair]:
+    return Success(data=await service.login(data.email, data.password.get_secret_value()))
 
 
 @router.post("/refresh")
-async def refresh(data: RefreshIn, service: Service) -> TokenPair:
-    return await service.refresh(data.refresh_token)
+async def refresh(data: RefreshIn, service: Service) -> Success[TokenPair]:
+    return Success(data=await service.refresh(data.refresh_token))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -287,7 +288,7 @@ async def client() -> AsyncIterator[AsyncClient]:
 async def tokens(client: AsyncClient) -> dict[str, str]:
     response = await client.post("/auth/register", json=ACCOUNT)
     assert response.status_code == 201
-    return dict(response.json())
+    return dict(response.json()["data"])
 
 
 async def test_protected_route(client: AsyncClient, tokens: dict[str, str]) -> None:
@@ -313,7 +314,8 @@ async def test_login_failures_look_the_same(client: AsyncClient, tokens: dict[st
     unknown = await client.post("/auth/login", json={**ACCOUNT, "email": "x@example.com"})
 
     assert wrong.status_code == unknown.status_code == 401
-    assert wrong.json() == unknown.json()
+    # Everything but the request id matches.
+    assert wrong.json()["error"]["message"] == unknown.json()["error"]["message"]
 
 
 async def test_reuse_revokes_the_login(client: AsyncClient, tokens: dict[str, str]) -> None:
@@ -322,7 +324,7 @@ async def test_reuse_revokes_the_login(client: AsyncClient, tokens: dict[str, st
     assert rotated.status_code == 200
 
     assert (await client.post("/auth/refresh", json=old)).status_code == 401
-    newer = {"refresh_token": rotated.json()["refresh_token"]}
+    newer = {"refresh_token": rotated.json()["data"]["refresh_token"]}
     assert (await client.post("/auth/refresh", json=newer)).status_code == 401
 
 

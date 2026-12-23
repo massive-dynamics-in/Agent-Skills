@@ -26,6 +26,7 @@ Use the newest version all key dependencies support, and pin it in `.python-vers
 - Never block the event loop in async code.
 - Never `eval`, `exec` or unpickle untrusted data.
 - New projects lint and format staged files with a pre-commit hook (`references/git-hooks.md`).
+- Add packages by command (`uv add x`; in a pip project `pip install x` or `pip3 install x`, then `pip freeze > requirements.txt`), never by typing them into `pyproject.toml` or `requirements.txt`.
 
 ## Structure
 

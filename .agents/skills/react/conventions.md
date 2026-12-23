@@ -7,16 +7,40 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
 - UI is Tailwind CSS with shadcn/ui. Do not mix in another UI library.
 - Create projects and add components with the CLI, never by hand:
   ```bash
-  npx shadcn@latest init -t vite -n my-app     # or -t next
+  npx shadcn@latest init -t vite -b base -p nova --no-monorepo -n my-app     # or -t next
   npx shadcn@latest add button card dialog
   npx shadcn@latest search -q "table"
   npx shadcn@latest docs button
   npx shadcn@latest info
   ```
+- Pass all of `-b`, `-p` and `--no-monorepo`. Otherwise `init` stops at a question, and without a terminal it exits successfully having created nothing. Use `-b radix` for a project already on Radix.
+- `init` creates its own git repository with an initial commit. Inside an existing repository, or when no commit was asked for, check that `git -C my-app log` shows only that commit, then delete `my-app/.git`.
 - Dependencies are installed by command, not by editing `package.json`.
 - `components/ui/` is CLI output. Change it only deliberately, or wrap it.
 - Do not add `baseUrl` to tsconfig; `paths` is enough and newer TypeScript rejects `baseUrl`.
 - Use theme tokens (`bg-background`, `text-muted-foreground`), not hard-coded colors. Merge classes with `cn()`. Mobile first.
+
+## Vite: after scaffolding
+
+```bash
+cd my-app
+npm pkg set scripts.typecheck="tsc -b"   # the template's `tsc --noEmit` checks no files
+npx shadcn@latest add sonner             # if the app shows toasts
+npm uninstall next-themes
+npm install -D eslint-config-prettier    # for the commit hook and lint config
+```
+
+Then follow the `react-vite` skill's setup from its `npm install react-router` line onward.
+
+- Keep the generated `vite.config.ts`, which loads Tailwind and the `@/` alias. Add the dev proxy to it.
+- The template lints with **ESLint**, not Oxlint. Use the ESLint form of the commit hook and import boundaries (`react-vite`) and of the hardcoded string rule (`references/i18n.md`).
+- `components/ui/sonner.tsx` reads the theme from `next-themes`. Change that import to `import { useTheme } from "@/components/theme-provider"`.
+- Keep `ThemeProvider` around the app (`conventions-examples.md`). It toggles the theme when `d` is pressed; remove that effect unless wanted.
+- Some components ship English text, such as "Close" in `dialog` and `sheet`, or "Previous" and "Next" in `pagination`. Translate it when you add them. The hardcoded string rule reports most of it, but not default values such as `text = "Previous"`.
+
+## File names
+
+All source files are kebab-case, as the shadcn CLI generates them: `order-list.tsx`, `use-orders.ts`, `home-page.tsx`. Exported names stay `OrderList` and `useOrders`. Framework names such as `page.tsx` are unchanged. Rename the files the examples in `references/` call otherwise.
 
 ## Reuse first
 
@@ -26,21 +50,18 @@ These override the rest of the `react` skill. They apply to Vite and Next.js pro
 
 ```
 src/
-├── services/              all API calls
+├── services/              all API calls and the shapes they return
 │   ├── http.ts            the one shared client
-│   └── order.service.ts   requests for one resource
-├── features/orders/       components/  hooks/  schema.ts
+│   ├── order.service.ts   requests for one resource
+│   └── order.schema.ts    its response schemas and types
+├── features/orders/       components/  hooks/  schema.ts (forms)
 ├── components/  hooks/  lib/  stores/  i18n/
 └── pages/ or app/
 ```
 
-The examples in `references/` follow the default layout. Move these two files and keep everything else:
+Code for this layout is in `conventions-examples.md`. Use it instead of the matching examples in `references/`.
 
-| Example | Here |
-|---|---|
-| `src/lib/api.ts` | `src/services/http.ts` |
-| `src/features/orders/api.ts` | `src/services/order.service.ts` |
-
+- Dependencies point one way: features -> services -> `lib/`. A service never imports from a feature.
 - All API calls live in `src/services/<resource>.service.ts`, using one shared client (`src/services/http.ts`). Components use hooks, hooks use services. No `api.ts` inside features.
 - Base URL comes from env (`VITE_API_URL` or `NEXT_PUBLIC_API_URL`).
 - Do not invent endpoints or response shapes. Ask for the running backend URL and API docs, check real responses, then build. If it is unreachable, say so.

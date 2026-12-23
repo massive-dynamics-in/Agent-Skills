@@ -17,6 +17,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Read-only queries use `.lean()` and select only needed fields.
 - Schema changes that affect existing data ship with a migration.
 - Connection strings come from the environment. Confirm the target database before any command that writes, migrates or drops.
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## Structure
 

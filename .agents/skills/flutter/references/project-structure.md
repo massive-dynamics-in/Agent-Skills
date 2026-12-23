@@ -174,10 +174,11 @@ class ApiOrdersRepository implements OrdersRepository {
   @override
   Future<List<Order>> fetchOrders() async {
     try {
-      final response = await _dio.get<List<dynamic>>('/orders');
+      // Success bodies are `{success, data, meta}`. Dio throws on error statuses.
+      final response = await _dio.get<Map<String, dynamic>>('/orders');
+      final items = response.data?['data'] as List<dynamic>? ?? const [];
       return [
-        for (final item in response.data ?? const <dynamic>[])
-          Order.fromJson(item as Map<String, dynamic>),
+        for (final item in items) Order.fromJson(item as Map<String, dynamic>),
       ];
     } on DioException catch (error) {
       throw AppException.fromDio(error);

@@ -16,6 +16,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Create shared resources (database client, HTTP client) in `lifespan`, not at import time and not with `@app.on_event`.
 - `async def` only with async libraries; blocking code goes in a plain `def` route (run in a thread pool).
 - Settings via `pydantic-settings`; secrets have no defaults.
+- Add packages by command (`uv add x`; in a pip project `pip install x` or `pip3 install x`, then `pip freeze > requirements.txt`), never by typing them into `pyproject.toml` or `requirements.txt`.
 
 ## Structure
 

@@ -19,6 +19,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Every async view has loading, empty and error states.
 - Semantic HTML, keyboard access and labelled controls are requirements, not polish.
 - Follow the Rules of Hooks and keep components pure.
+- Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.
 
 ## Structure
 

@@ -2,7 +2,7 @@
 // Scaffold each stack with the commands and code blocks in the skills, then run the checks
 // the skills ask for. A `*-conventions` target builds the layout a conventions.md switches to. Needs network access. Never starts or connects to a database.
 import { execSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,7 @@ function commands(path, heading) {
   if (heading) text = text.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? "";
   return [...text.matchAll(/^```bash\n([\s\S]*?)^```/gm)]
     .flatMap(([, body]) => body.split("\n"))
-    .filter((line) => /^(npm (install|pkg)|echo 24|uv add|flutter pub add)/.test(line))
+    .filter((line) => /^(npm (install|uninstall|pkg)|npx shadcn@latest add|echo 24|uv add|flutter pub add)/.test(line))
     .map((line) => line.split(/\s+(?:&&\s+npx playwright|#\s)/)[0]);
 }
 
@@ -210,6 +210,9 @@ const targets = {
         "src/server.ts",
         "src/middlewares/validate.ts",
         "src/middlewares/authenticate.ts",
+        "src/middlewares/error-handler.ts",
+        "src/utils/response.ts",
+        "src/schemas/pagination.ts",
         "src/schemas/auth.ts",
       ]);
       extract(app, ["nodejs-express/conventions-examples.md"]);
@@ -232,24 +235,35 @@ const targets = {
       runAll(app, hookCommands());
       run(app, "npx nest g resource orders --no-spec --type rest --no-crud");
       extract(app, ["project-structure", "best-practices", "testing"].map((n) => `nodejs-nestjs/references/${n}.md`), ["src/app.module.ts"]);
-      // Merge into the generated module, as the skill says. `nest g` already imported OrdersModule.
+      // Merge into the generated module, as the skill says, and drop the starter's "Hello World".
+      for (const file of ["src/app.controller.ts", "src/app.service.ts", "src/app.controller.spec.ts", "test/app.e2e-spec.ts"]) {
+        rmSync(join(app, file), { force: true });
+      }
+      const module = join(app, "src/app.module.ts");
+      writeFileSync(module, readFileSync(module, "utf8")
+        .replace(/^import \{ App(Controller|Service) \}.*\n/gm, "")
+        .replace(/\s*controllers: \[AppController\],/, "")
+        .replace(/providers: \[AppService\]/, "providers: []"));
       edit(app, "src/app.module.ts", "@Module({", [
-        "import { StandardSchemaValidationPipe } from '@nestjs/common';",
-        "import { APP_PIPE } from '@nestjs/core';",
+        "import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';",
+        "import { ApiExceptionFilter } from './common/api-exception.filter.js';",
+        "import { EnvelopeInterceptor } from './common/envelope.interceptor.js';",
+        "import { validationPipe } from './common/validation.pipe.js';",
         "",
         "@Module({",
       ].join("\n"));
-      edit(app, "src/app.module.ts", "providers: [", "providers: [{ provide: APP_PIPE, useValue: new StandardSchemaValidationPipe() }, ");
+      edit(app, "src/app.module.ts", "providers: [", "providers: [{ provide: APP_PIPE, useValue: validationPipe }, { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor }, { provide: APP_FILTER, useClass: ApiExceptionFilter }, ");
 
       // The guard and filter, registered in a probe module.
-      const probe = (extra, path, expected) => `
+      const probe = (extra, path) => `
 import { Controller, Get, type INestApplication } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import { SignJWT } from "jose";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { ApiExceptionFilter } from "../src/common/api-exception.filter.js";
+import { EnvelopeInterceptor } from "../src/common/envelope.interceptor.js";
 import { JWT_SECRET, JwtAuthGuard } from "../src/common/jwt-auth.guard.js";
 import { Public } from "../src/common/public.decorator.js";
 ${extra}
@@ -269,6 +283,7 @@ beforeAll(async () => {
       { provide: JWT_SECRET, useValue: secret },
       { provide: APP_GUARD, useClass: JwtAuthGuard },
       { provide: APP_FILTER, useClass: ApiExceptionFilter },
+      { provide: APP_INTERCEPTOR, useClass: EnvelopeInterceptor },
     ],
   }).compile();
   app = moduleRef.createNestApplication();
@@ -280,13 +295,13 @@ afterAll(() => app.close());
 it("lets public routes through and guards the rest", async () => {
   const open = await request(app.getHttpServer()).get("${path}/open").expect(200);
   const closed = await request(app.getHttpServer()).get("${path}/closed").expect(401);
-  expect(closed.body).toMatchObject(${expected});
-  expect(open.body).toBeDefined();
+  expect(closed.body).toMatchObject({ success: false, error: { code: "UNAUTHORIZED", requestId: expect.any(String) } });
+  expect(open.body).toEqual({ success: true, data: { ok: true }, meta: {} });
   const token = await new SignJWT().setProtectedHeader({ alg: "HS256" }).setSubject("u1").sign(secret);
   await request(app.getHttpServer()).get("${path}/closed").auth(token, { type: "bearer" }).expect(200);
 });
 `;
-      write(app, "test/guard.e2e-spec.ts", probe("", "", '{ error: { code: "UNAUTHORIZED" } }'));
+      write(app, "test/guard.e2e-spec.ts", probe("", ""));
       addOxlintOverrides(app, "nodejs-nestjs/references/project-structure.md");
       nodeChecks(app);
       run(app, "npm run test:e2e");
@@ -300,7 +315,6 @@ it("lets public routes through and guards the rest", async () => {
         write(app, "test/guard.e2e-spec.ts", probe(
           'import { configureApp } from "../src/configure-app.js";',
           "/api/v1",
-          '{ success: false, error: { code: "UNAUTHORIZED", requestId: expect.any(String) } }',
         ));
         nodeChecks(app);
         run(app, "npm run test:e2e");
@@ -352,20 +366,82 @@ it("lets public routes through and guards the rest", async () => {
       }
       if (!caught) throw new Error("A hardcoded string was not reported");
       rmSync(join(app, "src/Hardcoded.tsx"));
-
-      // react/conventions.md: the same code with every request under src/services.
-      if (existsSync(join(skills, "react/conventions.md"))) {
-        mkdirSync(join(app, "src/services"));
-        renameSync(join(app, "src/lib/api.ts"), join(app, "src/services/http.ts"));
-        renameSync(join(app, "src/features/orders/api.ts"), join(app, "src/services/order.service.ts"));
-        edit(app, "src/services/http.ts", '"./env"', '"@/lib/env"');
-        edit(app, "src/services/order.service.ts", '"@/lib/api"', '"./http"');
-        edit(app, "src/services/order.service.ts", '"./schema"', '"@/features/orders/schema"');
-        edit(app, "src/features/orders/hooks/useOrders.ts", '"../api"', '"@/services/order.service"');
-        nodeChecks(app);
-      }
+      mustFail(app, "src/Hardcoded.tsx", 'export function Hardcoded() {\n  return <input placeholder="Search" />;\n}\n', "npx oxlint src/Hardcoded.tsx", "no-literal-string");
+      mustFail(app, "src/services/probe.ts", 'export * from "../features/orders/api";\n', "npx oxlint src/services/probe.ts", "no-restricted-imports");
       write(app, "nginx.conf", block("devops/references/docker.md", /^# nginx\.conf/));
       dockerBuild(app, block("devops/references/docker.md", /nginx-unprivileged/), "vite");
+    },
+  },
+
+  // The shadcn template that react/conventions.md scaffolds with.
+  "vite-conventions": {
+    needs: ["typescript", "react", "react-vite", "react/conventions.md", "react/conventions-examples.md"],
+    check(work) {
+      const scaffold = /npx shadcn@latest init -t vite [^#\n]+/.exec(md("react/conventions.md"))?.[0];
+      if (!scaffold) throw new Error("react/conventions.md: no command to scaffold with");
+      run(work, scaffold.trim());
+      const app = join(work, "my-app");
+      // conventions.md says init leaves a repository with one commit, to delete inside another one.
+      const commits = run(app, "git log --oneline").trim().split("\n");
+      if (commits.length !== 1) throw new Error(`Expected only the scaffold commit:\n${commits.join("\n")}`);
+      rmSync(join(app, ".git"), { recursive: true });
+      run(app, "git init -q");
+
+      runAll(app, commands("react/conventions.md", "Vite: after scaffolding"));
+      runAll(app, ["npx shadcn@latest add dialog"]);
+      runAll(app, commands("react-vite/references/project-structure.md"));
+      runAll(app, commands("react/references/i18n.md", "Setup"));
+      runAll(app, commands("react/references/best-practices.md", "Forms"));
+      runAll(app, commands("react/references/testing.md"));
+      runAll(app, commands("react/references/i18n.md", "Catch hardcoded strings"));
+      runAll(app, commands("react-vite/references/testing.md"));
+      runAll(app, hookCommands());
+
+      rmSync(join(app, "src/App.tsx"));
+      // "Keep the generated vite.config.ts" and add the proxy.
+      extract(app, ["project-structure", "best-practices", "testing"].map((n) => `react-vite/references/${n}.md`), ["vite.config.ts"]);
+      edit(app, "vite.config.ts", "plugins: [react(), tailwindcss()],", 'plugins: [react(), tailwindcss()],\n  server: { proxy: { "/api": "http://localhost:3000" } },');
+      extract(app, ["coding-style", "best-practices", "i18n", "testing"].map((n) => `react/references/${n}.md`));
+      extract(app, ["react/conventions-examples.md"]);
+      // The files conventions-examples.md replaces.
+      for (const file of ["lib/api.ts", "lib/api.test.ts", "features/orders/api.ts", "features/orders/hooks/useOrders.ts", "features/orders/components/OrderList.tsx"]) {
+        rmSync(join(app, "src", file));
+      }
+      edit(app, "src/components/ui/sonner.tsx", 'from "next-themes"', 'from "@/components/theme-provider"');
+      write(app, "src/layouts/AppLayout.tsx", 'import { Outlet } from "react-router";\nimport { Toaster } from "@/components/ui/sonner";\n\nexport function AppLayout() {\n  return (\n    <>\n      <Outlet />\n      <Toaster />\n    </>\n  );\n}\n');
+      // Ordinary shadcn usage, which the hardcoded string rule must accept.
+      write(app, "src/pages/HomePage.tsx", 'import { useTranslation } from "react-i18next";\nimport { Button } from "@/components/ui/button";\n\nexport function HomePage() {\n  const { t } = useTranslation();\n  return (\n    <Button type="button" variant="outline" size="sm">\n      {t("save")}\n    </Button>\n  );\n}\n');
+
+      const strip = (path, pattern) => block(path, pattern).replace("// inside defineConfig([...])\n", "");
+      const literals = strip("react/references/i18n.md", /^import i18next/);
+      const at = literals.indexOf("{\n  files:");
+      edit(app, "eslint.config.js", "export default defineConfig([", `${literals.slice(0, at)}import prettier from "eslint-config-prettier/flat";\n\nexport default defineConfig([`);
+      edit(app, "eslint.config.js", "\n])", `\n${literals.slice(at)}${strip("react-vite/references/project-structure.md", /^\/\/ inside defineConfig/)}  prettier,\n])`);
+
+      // Built-in English text must be reported, then translated.
+      const dialog = "src/components/ui/dialog.tsx";
+      const english = readFileSync(join(app, dialog), "utf8");
+      mustFail(app, dialog, english, `npx eslint ${dialog}`, "no-literal-string");
+      write(app, dialog, `import i18n from "@/i18n"\n${english.replace(/>(\s*)Close(\s*)</g, '>$1{i18n.t("close")}$2<')}`);
+      edit(app, "src/i18n/locales/en.json", "{", '{\n  "close": "Close",');
+
+      nodeChecks(app);
+      for (const dir of ["lib", "services"]) {
+        mustFail(app, `src/${dir}/probe.ts`, 'export * from "../features/orders/schema";\n', `npx eslint src/${dir}/probe.ts`, "no-restricted-imports");
+      }
+      mustFail(app, "src/probe.tsx", 'export function Probe() {\n  return <input placeholder="Search" />;\n}\n', "npx eslint src/probe.tsx", "no-literal-string");
+      mustFail(app, "src/probe.ts", 'export const count: number = "one";\n', "npm run typecheck", "error TS2322");
+
+      // The commit hook, with ESLint in place of Oxlint.
+      const { "lint-staged": staged } = JSON.parse(block("react-vite/references/project-structure.md", /"lint-staged"/));
+      for (const [glob, steps] of Object.entries(staged)) {
+        if (Array.isArray(steps)) staged[glob] = steps.map((step) => step.replace("oxlint --fix", "eslint --fix --no-warn-ignored"));
+      }
+      const manifest = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+      write(app, "package.json", `${JSON.stringify({ ...manifest, "lint-staged": staged }, null, 2)}\n`);
+      write(app, ".husky/pre-commit", block("typescript/references/git-hooks.md", /^# \.husky\/pre-commit/));
+      run(app, "git add -A");
+      run(app, "git -c user.name=check -c user.email=check@example.invalid commit -q -m check");
     },
   },
 
@@ -394,6 +470,7 @@ it("lets public routes through and guards the rest", async () => {
       edit(app, "next.config.ts", "cacheComponents: true,", 'cacheComponents: true, output: "standalone",');
       nodeChecks(app);
       mustFail(app, "src/lib/probe.ts", 'export * from "../features/orders/data";\n', "npx eslint src/lib/probe.ts", "no-restricted-imports");
+      mustFail(app, "src/components/probe.tsx", 'export function Probe() {\n  return <input placeholder="Search" />;\n}\n', "npx eslint src/components/probe.tsx", "no-literal-string");
       mustFail(app, "src/features/orders/probe.ts", 'export * from "@/app/[locale]/page";\n', "npx eslint src/features/orders/probe.ts", "no-restricted-imports");
       dockerBuild(app, block("devops/references/docker.md", /\.next\/standalone/), "next");
     },
@@ -413,7 +490,7 @@ it("lets public routes through and guards the rest", async () => {
       edit(app, "app/main.py", "    yield\n", "    app.state.auth_service = AuthService(MemoryAuthStore(), get_settings().jwt_secret)\n    yield\n");
       edit(app, "app/main.py", '    app.include_router(users_router, prefix="/api/v1")\n', '    app.include_router(users_router, prefix="/api/v1")\n    app.include_router(auth_router, prefix="/api/v1")\n');
       edit(app, "app/main.py", "from app.core.errors", "from app.auth.router import router as auth_router\nfrom app.auth.service import AuthService, MemoryAuthStore\nfrom app.core.config import get_settings\nfrom app.core.errors");
-      edit(app, "pyproject.toml", 'containers = ["app.users"]', 'containers = ["app.users", "app.auth"]');
+      edit(app, "pyproject.toml", 'containers = ["app.products", "app.users"]', 'containers = ["app.products", "app.users", "app.auth"]');
       pythonChecks(app);
       mustFail(app, "app/users/models.py", `${readFileSync(join(app, "app/users/models.py"), "utf8")}\nfrom app.users import router  # noqa\n`, "uv run lint-imports", "BROKEN");
       run(app, 'uv run python -c "import app.core.mongo, app.core.database"');

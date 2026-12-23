@@ -70,8 +70,45 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 
 export const server = setupServer(
-  http.get("*/api/v1/orders", () => HttpResponse.json([{ id: "1", title: "Desk", status: "paid" }])),
+  http.get("*/api/v1/orders", () =>
+    HttpResponse.json({
+      success: true,
+      data: [{ id: "1", title: "Desk", status: "paid" }],
+      meta: { page: 1, limit: 20, total: 1 },
+    }),
+  ),
 );
+```
+
+```ts
+// src/lib/api.test.ts
+import { http, HttpResponse } from "msw";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { server } from "@/test/server";
+import { api, apiPage, ApiError } from "./api";
+
+beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+describe("API client", () => {
+  it("returns one page with its totals", async () => {
+    const page = await apiPage<{ title: string }>("/orders?page=1");
+
+    expect(page.data).toMatchObject([{ title: "Desk" }]);
+    expect(page.meta).toEqual({ page: 1, limit: 20, total: 1 });
+  });
+
+  it("throws the server's error code", async () => {
+    const body = { success: false, error: { code: "NOT_FOUND", message: "Order not found" } };
+    server.use(http.get("*/api/v1/orders/9", () => HttpResponse.json(body, { status: 404 })));
+
+    const failed = api("/orders/9");
+
+    await expect(failed).rejects.toBeInstanceOf(ApiError);
+    await expect(failed).rejects.toMatchObject({ status: 404, code: "NOT_FOUND" });
+  });
+});
 ```
 
 Call `server.listen({ onUnhandledFrame: "error" })` in `beforeAll` (MSW 2 names this option `onUnhandledRequest`), `server.resetHandlers()` in `afterEach`, `server.close()` in `afterAll`.

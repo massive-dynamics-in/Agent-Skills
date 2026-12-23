@@ -33,6 +33,7 @@ jobs:
           - express-conventions
           - nestjs
           - vite
+          - vite-conventions
           - nextjs
           - fastapi
           - fastapi-conventions

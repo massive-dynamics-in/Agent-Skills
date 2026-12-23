@@ -36,7 +36,7 @@ Add these entries too, so shared code cannot depend on features or routes:
 // inside defineConfig([...])
 const boundaries = [
   {
-    files: ["src/{components,lib}/**"],
+    files: ["src/{components,lib,services}/**"],
     rules: { "no-restricted-imports": ["error", { patterns: ["**/features/**", "**/app/**"] }] },
   },
   {

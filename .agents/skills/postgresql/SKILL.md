@@ -14,6 +14,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - Every foreign key used in joins or cascades has an index.
 - Schema changes go through versioned migration files, never manual edits.
 - Confirm the target database before any command that writes, migrates or drops.
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## ORM choice
 

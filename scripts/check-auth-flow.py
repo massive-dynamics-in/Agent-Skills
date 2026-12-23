@@ -1,4 +1,4 @@
-"""Run the auth and user code of the FastAPI conventions examples. Run by check-examples.mjs.
+"""Run the auth, user and order code of the FastAPI conventions examples. Run by check-examples.mjs.
 
 The driver calls it makes are answered from dictionaries, so no server is contacted.
 This checks the code paths, not how MongoDB or its indexes behave.
@@ -14,7 +14,7 @@ from pymongo import AsyncMongoClient
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
-from pymongo.results import DeleteResult, InsertOneResult
+from pymongo.results import DeleteResult, InsertOneResult, UpdateResult
 
 from app.main import create_app
 from app.utils.db import DOCUMENTS
@@ -44,8 +44,8 @@ def first(collection: Any, query: dict[str, Any]) -> dict[str, Any] | None:
 
 
 async def insert_one(self: Any, document: dict[str, Any], *_: Any, **__: Any) -> InsertOneResult:
-    key = UNIQUE[self.name]
-    if any(row[key] == document[key] for row in rows(self)):
+    key = UNIQUE.get(self.name)
+    if key and any(row[key] == document[key] for row in rows(self)):
         raise DuplicateKeyError("duplicate key")
     document.setdefault("_id", ObjectId())  # as the driver does
     rows(self).append(dict(document))
@@ -76,6 +76,45 @@ async def delete_many(self: Any, query: dict[str, Any], *_: Any, **__: Any) -> D
     return DeleteResult({"n": removed}, acknowledged=True)
 
 
+async def update_many(
+    self: Any, query: dict[str, Any], update: dict[str, Any], *_: Any, **__: Any
+) -> UpdateResult:
+    found = [row for row in rows(self) if matches(row, query)]
+    for row in found:
+        row.update(update["$set"])
+    return UpdateResult({"n": len(found), "nModified": len(found)}, acknowledged=True)
+
+
+async def count_documents(self: Any, query: dict[str, Any], *_: Any, **__: Any) -> int:
+    return sum(matches(row, query) for row in rows(self))
+
+
+class Cursor:
+    def __init__(self, found: list[dict[str, Any]]) -> None:
+        self.found = iter(found)
+
+    def __aiter__(self) -> "Cursor":
+        return self
+
+    async def __anext__(self) -> dict[str, Any]:
+        try:
+            return next(self.found)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+    async def to_list(self, *_: Any, **__: Any) -> list[dict[str, Any]]:
+        return list(self.found)
+
+
+def find(self: Any, *args: Any, **kwargs: Any) -> Cursor:
+    query = kwargs.get("filter", args[0] if args else {})
+    found = [dict(row) for row in rows(self) if matches(row, query)]
+    for key, direction in reversed(kwargs.get("sort") or []):
+        found.sort(key=lambda row: row[key], reverse=direction < 0)
+    skip, limit = kwargs.get("skip") or 0, kwargs.get("limit") or 0
+    return Cursor(found[skip : skip + limit if limit else None])
+
+
 async def command(*_: Any, **__: Any) -> dict[str, str]:
     return {"version": "8.0.0"}
 
@@ -87,7 +126,8 @@ async def list_collection_names(*_: Any, **__: Any) -> list[str]:
 async def main() -> None:
     AsyncDatabase.command = command  # type: ignore[assignment]
     AsyncDatabase.list_collection_names = list_collection_names  # type: ignore[assignment]
-    for fake in [insert_one, find_one, find_one_and_update, delete_many]:
+    fakes: list[Any] = [insert_one, find_one, find_one_and_update, delete_many]
+    for fake in [*fakes, update_many, count_documents, find]:
         setattr(AsyncCollection, fake.__name__, fake)
 
     # A host that cannot resolve, so a call that is not faked fails and never reaches a database.
@@ -112,22 +152,43 @@ async def main() -> None:
         await post("/auth/login", {**account, "password": "wrong horse battery"}, 401)
         await post("/auth/login", {**account, "email": "nobody@example.com"}, 401)
 
-        headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+        headers = {"Authorization": f"Bearer {tokens['data']['access_token']}"}
         own_id = str(data["users"][0]["_id"])
         assert (await client.get(f"/users/{own_id}", headers=headers)).status_code == 200
         new_user = {"name": "Grace", "email": "Grace@example.com"}
         created = await post("/users", new_user, 201, headers=headers)
-        assert created["email"] == "grace@example.com"
+        assert created["data"]["email"] == "grace@example.com"
         await post("/users", new_user, 409, headers=headers)
 
-        rotated = await post("/auth/refresh", {"refresh_token": tokens["refresh_token"]}, 200)
+        first_refresh = {"refresh_token": tokens["data"]["refresh_token"]}
+        rotated = await post("/auth/refresh", first_refresh, 200)
         # Reusing a token revokes the whole login, the new token included.
-        await post("/auth/refresh", {"refresh_token": tokens["refresh_token"]}, 401)
-        await post("/auth/refresh", {"refresh_token": rotated["refresh_token"]}, 401)
+        await post("/auth/refresh", first_refresh, 401)
+        await post("/auth/refresh", {"refresh_token": rotated["data"]["refresh_token"]}, 401)
+
+        async def listed(who: dict[str, str], query: str = "") -> tuple[list[str], int]:
+            body = (await client.get(f"/orders{query}", headers=who)).json()
+            return [order["title"] for order in body["data"]], body["meta"]["total"]
+
+        desk = (await post("/orders", {"title": "Desk"}, 201, headers=headers))["data"]
+        chair = (await post("/orders", {"title": "Chair"}, 201, headers=headers))["data"]
+        assert await listed(headers, "?limit=1") == (["Chair"], 2)
+        assert await listed(headers, "?limit=1&page=2") == (["Desk"], 2)
+
+        other = await post("/auth/register", {**account, "email": "eve@example.com"}, 201)
+        others = {"Authorization": f"Bearer {other['data']['access_token']}"}
+        assert await listed(others) == ([], 0)
+        assert (await client.delete(f"/orders/{chair['id']}", headers=others)).status_code == 404
+
+        assert (await client.delete(f"/orders/{desk['id']}", headers=headers)).status_code == 204
+        assert (await client.delete(f"/orders/{desk['id']}", headers=headers)).status_code == 404
+        assert await listed(headers) == (["Chair"], 1)
+        assert len(data["orders"]) == 2, "a soft delete keeps the document"
 
         again = await post("/auth/login", account, 200)
-        await post("/auth/logout", {"refresh_token": again["refresh_token"]}, 204)
-        await post("/auth/refresh", {"refresh_token": again["refresh_token"]}, 401)
+        last = {"refresh_token": again["data"]["refresh_token"]}
+        await post("/auth/logout", last, 204)
+        await post("/auth/refresh", last, 401)
     print("auth flow OK")
 
 

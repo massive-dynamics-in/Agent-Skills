@@ -12,7 +12,7 @@ import { OrdersController } from "./orders.controller.js";
 import { OrdersService } from "./orders.service.js";
 
 describe("OrdersController", () => {
-  const service = { create: vi.fn(), findOne: vi.fn() };
+  const service = { create: vi.fn(), findAll: vi.fn(), findOne: vi.fn() };
   let controller: OrdersController;
 
   beforeEach(async () => {
@@ -54,15 +54,35 @@ describe("orders (e2e)", () => {
   });
   afterAll(() => app.close());
 
-  it("rejects an invalid body", () => request(app.getHttpServer()).post("/orders").send({}).expect(400));
+  const server = () => request(app.getHttpServer());
+  const order = { productId: "3f1c9e0a-8b7d-4c5e-9a2b-1d6f0e4c7a11", quantity: 1 };
 
-  it("creates an order", () =>
-    request(app.getHttpServer())
-      .post("/orders")
-      .send({ productId: "3f1c9e0a-8b7d-4c5e-9a2b-1d6f0e4c7a11", quantity: 1 })
-      .expect(201));
+  it("rejects an invalid body with 422", async () => {
+    const res = await server().post("/orders").send({}).expect(422);
+
+    expect(res.body).toMatchObject({ success: false, error: { code: "VALIDATION_FAILED" } });
+  });
+
+  it("creates orders and lists them by page", async () => {
+    await server().post("/orders").send(order).expect(201);
+    await server().post("/orders").send({ ...order, quantity: 2 }).expect(201);
+
+    const res = await server().get("/orders?page=2&limit=1").expect(200);
+
+    expect(res.body).toMatchObject({ success: true, data: [{ quantity: 1 }] });
+    expect(res.body.meta).toEqual({ page: 2, limit: 1, total: 2 });
+  });
+
+  it("caps the page size", () => server().get("/orders?limit=101").expect(422));
+
+  it("answers malformed JSON with 400", async () => {
+    const res = await server().post("/orders").set("content-type", "application/json").send("{").expect(400);
+
+    expect(res.body).toMatchObject({ success: false, error: { code: "BAD_REQUEST" } });
+  });
 });
 ```
 
+- Once the auth guard is registered, send a token or mark the route `@Public()`.
 - Global setup applied in `main.ts` (prefix, versioning) is not applied here; share it through a `configureApp(app)` function.
 - Replace external services with `overrideProvider(...).useValue(...)`; override guards with `overrideGuard` only when the test is not about access control.

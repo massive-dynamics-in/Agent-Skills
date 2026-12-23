@@ -15,6 +15,7 @@ Use together with the `react` and `typescript` skills. Choose Vite for client-re
 - Client env variables start with `VITE_` and are public. No secrets.
 - Lazy-load routes.
 - Vite does not type-check. Keep `tsc` in the build script.
+- Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.
 
 ## Structure
 

@@ -15,6 +15,7 @@ Strategy across the stack. Each technology skill has its own unit and integratio
 - Tests are deterministic and independent.
 - Never weaken, skip or delete a failing test just to get green. Report it.
 - Report what you ran and the real result.
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## References
 

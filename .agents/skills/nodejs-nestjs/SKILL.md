@@ -22,6 +22,7 @@ NestJS 12 ships ESM-only packages; new projects use ESM, Vitest and Standard Sch
 - Throw Nest HTTP exceptions (or domain errors mapped by a filter).
 - Generate with the CLI (`nest g resource orders`) instead of hand-creating boilerplate.
 - In ESM projects relative imports end in `.js`; use `import.meta.dirname`, not `__dirname`.
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## Structure
 

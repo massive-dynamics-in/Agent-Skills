@@ -29,8 +29,17 @@ async def test_create_and_fetch_user(client: AsyncClient) -> None:
     created = await client.post("/api/v1/users", json={"name": "Ada", "email": "ada@example.com"})
     assert created.status_code == 201
 
-    fetched = await client.get(f"/api/v1/users/{created.json()['id']}")
-    assert fetched.json()["email"] == "ada@example.com"
+    fetched = await client.get(f"/api/v1/users/{created.json()['data']['id']}")
+    assert fetched.json()["success"] is True
+    assert fetched.json()["data"]["email"] == "ada@example.com"
+
+
+async def test_list_is_paginated(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/products?page=2&limit=2")
+
+    assert response.json()["meta"] == {"page": 2, "limit": 2, "total": 3}
+    assert len(response.json()["data"]) == 1
+    assert (await client.get("/api/v1/products?limit=101")).status_code == 422
 
 
 async def test_duplicate_email_conflicts(client: AsyncClient) -> None:

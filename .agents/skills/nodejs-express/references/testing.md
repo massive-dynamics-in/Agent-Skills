@@ -14,7 +14,7 @@ describe("POST /api/v1/users", () => {
   it("creates a user and returns it", async () => {
     const res = await request(app).post("/api/v1/users").send(valid).expect(201);
 
-    expect(res.body.data).toMatchObject(valid);
+    expect(res.body).toMatchObject({ success: true, data: valid, meta: {} });
     await request(app).get(`/api/v1/users/${res.body.data.id}`).expect(200);
   });
 
@@ -40,7 +40,38 @@ describe("POST /api/v1/users", () => {
 
 describe("GET /api/v1/users/:id", () => {
   it("returns 404 for an unknown id", async () => {
-    await request(app).get("/api/v1/users/00000000-0000-4000-8000-000000000000").expect(404);
+    const res = await request(app).get("/api/v1/users/00000000-0000-4000-8000-000000000000").expect(404);
+
+    expect(res.body).toMatchObject({ success: false, error: { code: "NOT_FOUND" } });
+    expect(res.body.error.requestId).toBeDefined();
+  });
+});
+```
+
+```ts
+// tests/integration/products.test.ts
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import { app } from "../../src/app.js";
+
+describe("GET /api/v1/products", () => {
+  it("returns one page and the total", async () => {
+    const res = await request(app).get("/api/v1/products?page=2&limit=2").expect(200);
+
+    expect(res.body.meta).toEqual({ page: 2, limit: 2, total: 3 });
+    expect(res.body.data).toHaveLength(1);
+  });
+
+  it("starts at the first page", async () => {
+    const res = await request(app).get("/api/v1/products").expect(200);
+
+    expect(res.body.meta).toEqual({ page: 1, limit: 20, total: 3 });
+  });
+
+  it("caps the page size", async () => {
+    const res = await request(app).get("/api/v1/products?limit=101").expect(422);
+
+    expect(res.body.error.details).toMatchObject([{ field: "limit" }]);
   });
 });
 ```

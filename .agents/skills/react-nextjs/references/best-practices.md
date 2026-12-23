@@ -107,6 +107,8 @@ export function RenameForm({ id }: { id: string }) {
 
 Use for webhooks, public APIs and non-UI clients. Verify webhook signatures on the raw body.
 
+Answer in the `api-design` shapes with camelCase keys: `Response.json({ success: true, data, meta })`, or `{ success: false, error: { code, message, details, requestId } }` with the error status.
+
 ## Proxy
 
 For redirects, rewrites and optimistic checks, with a `matcher`. It is not the only line of defence: check authorization again next to the data.

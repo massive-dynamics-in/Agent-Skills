@@ -21,6 +21,7 @@ The language baseline shared by every JS/TS skill in this repo. Framework skills
 - Named exports. Default exports only where a framework requires them.
 - `import type` for type-only imports.
 - Every new project gets a husky pre-commit hook that lints and formats staged files (`references/git-hooks.md`).
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## References
 

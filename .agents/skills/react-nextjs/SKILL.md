@@ -20,6 +20,7 @@ Next.js changes APIs between majors. The package ships its documentation in `nod
 - Every server action and route handler authenticates, authorizes and validates. They are public endpoints.
 - Secrets stay in server code; only `NEXT_PUBLIC_*` reaches the browser.
 - Request interception is `proxy.ts` (formerly `middleware.ts`).
+- Add packages and components by command (`npm install x` or `pnpm add x`, matching the lockfile; `npx shadcn@latest add button`), never by typing them into `package.json` or hand-writing the component.
 
 ## Structure
 

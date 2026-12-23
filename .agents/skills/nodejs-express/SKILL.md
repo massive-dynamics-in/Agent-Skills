@@ -16,6 +16,7 @@ If `conventions.md` exists in this folder, read it first. Its rules override thi
 - One error handler, registered last. Async errors reach it automatically in Express 5.
 - `app.ts` builds the app; `server.ts` listens. Tests import `app.ts`.
 - Secure by default: `helmet`, CORS allowlist, body size limit, rate limit on auth routes.
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## Express 5 differences (do not write Express 4 code)
 

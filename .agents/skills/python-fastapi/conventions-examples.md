@@ -1,6 +1,6 @@
 # Code in the conventions layout
 
-Companion to `conventions.md`. A user resource and authentication with Beanie, end to end. `app/models/soft_delete.py` is in `conventions.md`.
+Companion to `conventions.md`. Users, authentication and a paginated, soft-deletable order list with Beanie, end to end. `app/models/soft_delete.py` is in `conventions.md`.
 
 ```bash
 uv add beanie pyjwt argon2-cffi
@@ -53,11 +53,12 @@ from beanie import init_beanie
 from fastapi import FastAPI
 from pymongo import AsyncMongoClient
 
+from app.models.order import Order
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.utils.settings import get_settings
 
-DOCUMENTS = [User, RefreshToken]
+DOCUMENTS = [User, RefreshToken, Order]
 
 
 @asynccontextmanager
@@ -144,33 +145,126 @@ CurrentUserId = Annotated[PydanticObjectId, Depends(current_user_id)]
 ```python
 # app/utils/errors.py
 from http import HTTPStatus
+from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
 
-async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+class ErrorDetail(BaseModel):
+    field: str
+    message: str
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    details: list[ErrorDetail] = []
+    request_id: str
+
+
+class ErrorOut(BaseModel):
+    success: Literal[False] = False
+    error: ErrorBody
+
+
+def error_responses(*codes: int) -> dict[int | str, dict[str, Any]]:
+    """For `responses=`, so OpenAPI shows the shape that is really sent."""
+    return {code: {"model": ErrorOut} for code in codes}
+
+
+def error_response(
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    details: list[dict[str, str]] | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    error = {
+        "code": code,
+        "message": message,
+        "details": details or [],
+        "request_id": request.headers.get("x-request-id") or str(uuid4()),
+    }
+    return JSONResponse({"success": False, "error": error}, status, headers=headers)
+
+
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, HTTPException)  # noqa: S101
-    body = {"code": HTTPStatus(exc.status_code).name, "message": str(exc.detail)}
-    return JSONResponse({"error": body}, exc.status_code, headers=exc.headers)
+    headers = dict(exc.headers) if exc.headers else None
+    code = HTTPStatus(exc.status_code).name
+    return error_response(request, exc.status_code, code, str(exc.detail), headers=headers)
 
 
-async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
+async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)  # noqa: S101
     # Field and message only. The submitted values are not echoed back.
     details = [
-        {"field": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        {"field": ".".join(str(part) for part in error["loc"][1:]), "message": error["msg"]}
         for error in exc.errors()
     ]
-    body = {"code": "VALIDATION_FAILED", "message": "Invalid request", "details": details}
-    return JSONResponse({"error": body}, 422)
+    return error_response(request, 422, "VALIDATION_FAILED", "Invalid request", details)
+
+
+async def unhandled_error_handler(request: Request, _: Exception) -> JSONResponse:
+    # The server still logs the traceback. The client gets no internals.
+    return error_response(request, 500, "INTERNAL_SERVER_ERROR", "Something went wrong")
 
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)
+```
+
+```python
+# app/utils/responses.py
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class Success[T](BaseModel):
+    success: Literal[True] = True
+    data: T
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class PageMeta(BaseModel):
+    page: int
+    limit: int
+    total: int
+
+
+class Page[T](BaseModel):
+    success: Literal[True] = True
+    data: list[T]
+    meta: PageMeta
+```
+
+```python
+# app/utils/pagination.py
+from typing import Annotated
+
+from fastapi import Query
+from pydantic import BaseModel, Field
+
+
+class PageParams(BaseModel):
+    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=20, ge=1, le=100)
+
+    @property
+    def skip(self) -> int:
+        return (self.page - 1) * self.limit
+
+
+Pagination = Annotated[PageParams, Query()]
 ```
 
 ## Models
@@ -213,6 +307,40 @@ class UserOut(BaseModel):
     id: str
     name: str
     email: EmailStr
+```
+
+```python
+# app/models/order.py
+from typing import ClassVar
+
+from beanie import PydanticObjectId
+from pydantic import BaseModel, ConfigDict, Field
+from pymongo import ASCENDING, DESCENDING, IndexModel
+
+from app.models.soft_delete import SoftDeleteDocument
+
+
+class Order(SoftDeleteDocument):
+    owner_id: PydanticObjectId
+    title: str
+
+    class Settings:
+        name = "orders"
+        indexes: ClassVar = [
+            # The list query: one owner's active orders, newest first.
+            IndexModel([("owner_id", ASCENDING), ("deleted_at", ASCENDING), ("_id", DESCENDING)])
+        ]
+
+
+class OrderCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=200)
+
+
+class OrderOut(BaseModel):
+    id: str
+    title: str
 ```
 
 ```python
@@ -298,6 +426,31 @@ async def get_user(user_id: PydanticObjectId) -> User | None:
 ```
 
 ```python
+# app/methods/order.py
+from beanie import PydanticObjectId
+
+from app.models.order import Order, OrderCreate
+
+
+async def create_order(data: OrderCreate, owner_id: PydanticObjectId) -> Order:
+    order = Order(title=data.title, owner_id=owner_id)
+    await order.insert()
+    return order
+
+
+async def list_orders(owner_id: PydanticObjectId, skip: int, limit: int) -> tuple[list[Order], int]:
+    owned = {"owner_id": owner_id}
+    orders = await Order.find(owned).sort("-_id").skip(skip).limit(limit).to_list()
+    return orders, await Order.find(owned).count()
+
+
+async def delete_order(order_id: PydanticObjectId, owner_id: PydanticObjectId) -> bool:
+    """Soft delete. False when this owner has no active order with the id."""
+    criteria = {"_id": order_id, "owner_id": owner_id}
+    return await Order.delete_where(criteria, deleted_by=owner_id) == 1
+```
+
+```python
 # app/methods/auth.py
 import asyncio
 from datetime import UTC, datetime
@@ -354,9 +507,7 @@ async def logout(token: str) -> None:
 async def _use(token: str) -> RefreshToken | None:
     """Mark the token used and return it as it was before, in one atomic step."""
     query = RefreshToken.find_one({"token_hash": security.hash_token(token)})
-    before = await query.update(
-        {"$set": {"used": True}}, response_type=UpdateResponse.OLD_DOCUMENT
-    )
+    before = await query.update({"$set": {"used": True}}, response_type=UpdateResponse.OLD_DOCUMENT)
     # Beanie's annotation does not follow response_type.
     return cast("RefreshToken | None", before)
 
@@ -408,6 +559,36 @@ async def get_user(user_id: PydanticObjectId, current_user_id: PydanticObjectId)
 ```
 
 ```python
+# app/controllers/order.py
+from beanie import PydanticObjectId
+from fastapi import HTTPException, status
+
+from app.methods import order as order_methods
+from app.models.order import Order, OrderCreate, OrderOut
+from app.utils.pagination import PageParams
+from app.utils.responses import Page, PageMeta
+
+
+def _to_out(order: Order) -> OrderOut:
+    return OrderOut(id=str(order.id), title=order.title)
+
+
+async def create_order(data: OrderCreate, owner_id: PydanticObjectId) -> OrderOut:
+    return _to_out(await order_methods.create_order(data, owner_id))
+
+
+async def list_orders(params: PageParams, owner_id: PydanticObjectId) -> Page[OrderOut]:
+    orders, total = await order_methods.list_orders(owner_id, params.skip, params.limit)
+    meta = PageMeta(page=params.page, limit=params.limit, total=total)
+    return Page(data=[_to_out(order) for order in orders], meta=meta)
+
+
+async def delete_order(order_id: PydanticObjectId, owner_id: PydanticObjectId) -> None:
+    if not await order_methods.delete_order(order_id, owner_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Order not found")
+```
+
+```python
 # app/controllers/auth.py
 from fastapi import HTTPException, status
 
@@ -449,19 +630,63 @@ from fastapi import APIRouter, Depends, status
 
 from app.controllers import user as user_controller
 from app.models.user import UserCreate, UserOut
+from app.utils.errors import error_responses
+from app.utils.responses import Success
 from app.utils.security import CurrentUserId, current_user_id
 
-router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(current_user_id)])
+router = APIRouter(
+    prefix="/users",
+    tags=["users"],
+    dependencies=[Depends(current_user_id)],
+    responses=error_responses(401, 422),
+)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, responses=error_responses(409))
+async def create_user(data: UserCreate) -> Success[UserOut]:
+    return Success(data=await user_controller.create_user(data))
+
+
+@router.get("/{user_id}", responses=error_responses(404))
+async def get_user(user_id: PydanticObjectId, current: CurrentUserId) -> Success[UserOut]:
+    return Success(data=await user_controller.get_user(user_id, current))
+```
+
+```python
+# app/routes/order.py
+from beanie import PydanticObjectId
+from fastapi import APIRouter, Depends, status
+
+from app.controllers import order as order_controller
+from app.models.order import OrderCreate, OrderOut
+from app.utils.errors import error_responses
+from app.utils.pagination import Pagination
+from app.utils.responses import Page, Success
+from app.utils.security import CurrentUserId, current_user_id
+
+router = APIRouter(
+    prefix="/orders",
+    tags=["orders"],
+    dependencies=[Depends(current_user_id)],
+    responses=error_responses(401, 422),
+)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_user(data: UserCreate) -> UserOut:
-    return await user_controller.create_user(data)
+async def create_order(data: OrderCreate, current: CurrentUserId) -> Success[OrderOut]:
+    return Success(data=await order_controller.create_order(data, current))
 
 
-@router.get("/{user_id}")
-async def get_user(user_id: PydanticObjectId, current: CurrentUserId) -> UserOut:
-    return await user_controller.get_user(user_id, current)
+@router.get("")
+async def list_orders(params: Pagination, current: CurrentUserId) -> Page[OrderOut]:
+    return await order_controller.list_orders(params, current)
+
+
+@router.delete(
+    "/{order_id}", status_code=status.HTTP_204_NO_CONTENT, responses=error_responses(404)
+)
+async def delete_order(order_id: PydanticObjectId, current: CurrentUserId) -> None:
+    await order_controller.delete_order(order_id, current)
 ```
 
 ```python
@@ -470,24 +695,26 @@ from fastapi import APIRouter, status
 
 from app.controllers import auth as auth_controller
 from app.models.auth import LoginIn, RefreshIn, RegisterIn, TokenPair
+from app.utils.errors import error_responses
+from app.utils.responses import Success
 
 # Rate-limit register and login at the proxy or with a library such as slowapi.
-router = APIRouter(prefix="/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"], responses=error_responses(422))
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(data: RegisterIn) -> TokenPair:
-    return await auth_controller.register(data)
+@router.post("/register", status_code=status.HTTP_201_CREATED, responses=error_responses(409))
+async def register(data: RegisterIn) -> Success[TokenPair]:
+    return Success(data=await auth_controller.register(data))
 
 
-@router.post("/login")
-async def login(data: LoginIn) -> TokenPair:
-    return await auth_controller.login(data)
+@router.post("/login", responses=error_responses(401))
+async def login(data: LoginIn) -> Success[TokenPair]:
+    return Success(data=await auth_controller.login(data))
 
 
-@router.post("/refresh")
-async def refresh(data: RefreshIn) -> TokenPair:
-    return await auth_controller.refresh(data)
+@router.post("/refresh", responses=error_responses(401))
+async def refresh(data: RefreshIn) -> Success[TokenPair]:
+    return Success(data=await auth_controller.refresh(data))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -499,7 +726,7 @@ async def logout(data: RefreshIn) -> None:
 # app/main.py
 from fastapi import FastAPI
 
-from app.routes import auth, user
+from app.routes import auth, order, user
 from app.utils.db import lifespan
 from app.utils.errors import register_error_handlers
 
@@ -509,6 +736,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(auth.router, prefix="/api/v1")
     app.include_router(user.router, prefix="/api/v1")
+    app.include_router(order.router, prefix="/api/v1")
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -525,22 +753,16 @@ app = create_app()
 These cover routes and controllers by replacing methods, so they need no database. `ASGITransport` does not run `lifespan`. Test the methods themselves against the user's `_test` database.
 
 ```python
-# tests/test_user.py
+# tests/conftest.py
 from collections.abc import AsyncIterator
-from types import SimpleNamespace
-from typing import Any
 
 import pytest
 from beanie import PydanticObjectId
 from httpx import ASGITransport, AsyncClient
 
 from app.main import create_app
-from app.methods import user as user_methods
 from app.utils.security import create_access_token
 from app.utils.settings import get_settings
-
-USER_ID = PydanticObjectId()
-BODY = {"name": "Ada", "email": "ada@example.com"}
 
 
 @pytest.fixture(autouse=True)
@@ -553,13 +775,34 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
-    transport = ASGITransport(app=create_app())
+    # Return the 500 response instead of raising it in the test.
+    transport = ASGITransport(app=create_app(), raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test/api/v1") as ac:
         yield ac
 
 
-def auth_header() -> dict[str, str]:
-    return {"Authorization": f"Bearer {create_access_token(USER_ID)}"}
+@pytest.fixture
+def user_id() -> PydanticObjectId:
+    return PydanticObjectId()
+
+
+@pytest.fixture
+def auth_header(user_id: PydanticObjectId) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user_id)}"}
+```
+
+```python
+# tests/test_user.py
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from beanie import PydanticObjectId
+from httpx import AsyncClient
+
+from app.methods import user as user_methods
+
+BODY = {"name": "Ada", "email": "ada@example.com"}
 
 
 def returns(value: Any) -> Any:
@@ -576,26 +819,30 @@ async def test_user_routes_need_a_token(client: AsyncClient) -> None:
     assert response.json()["error"]["code"] == "UNAUTHORIZED"
 
 
-async def test_create_user(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    user = SimpleNamespace(id=USER_ID, **BODY)
+async def test_create_user(
+    client: AsyncClient, auth_header: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = SimpleNamespace(id=PydanticObjectId(), **BODY)
     monkeypatch.setattr(user_methods, "create_user", returns(user))
 
-    response = await client.post("/users", json=BODY, headers=auth_header())
+    response = await client.post("/users", json=BODY, headers=auth_header)
 
     assert response.status_code == 201
-    assert response.json() == {"id": str(USER_ID), **BODY}
+    assert response.json() == {"success": True, "data": {"id": str(user.id), **BODY}, "meta": {}}
 
 
-async def test_taken_email_conflicts(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_taken_email_conflicts(
+    client: AsyncClient, auth_header: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(user_methods, "create_user", returns(None))
 
-    response = await client.post("/users", json=BODY, headers=auth_header())
+    response = await client.post("/users", json=BODY, headers=auth_header)
 
     assert response.status_code == 409
 
 
-async def test_other_users_are_hidden(client: AsyncClient) -> None:
-    response = await client.get(f"/users/{PydanticObjectId()}", headers=auth_header())
+async def test_other_users_are_hidden(client: AsyncClient, auth_header: dict[str, str]) -> None:
+    response = await client.get(f"/users/{PydanticObjectId()}", headers=auth_header)
 
     assert response.status_code == 404
 
@@ -606,4 +853,72 @@ async def test_short_password_is_rejected(client: AsyncClient) -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+```
+
+```python
+# tests/test_order.py
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from beanie import PydanticObjectId
+from httpx import AsyncClient
+
+from app.methods import order as order_methods
+
+
+async def test_list_is_paginated(
+    client: AsyncClient,
+    auth_header: dict[str, str],
+    user_id: PydanticObjectId,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = SimpleNamespace(id=PydanticObjectId(), title="Desk")
+
+    async def fake(*args: Any) -> Any:
+        assert args == (user_id, 10, 10)  # owner, skip, limit
+        return [order], 11
+
+    monkeypatch.setattr(order_methods, "list_orders", fake)
+
+    response = await client.get("/orders?page=2&limit=10", headers=auth_header)
+
+    assert response.json() == {
+        "success": True,
+        "data": [{"id": str(order.id), "title": "Desk"}],
+        "meta": {"page": 2, "limit": 10, "total": 11},
+    }
+
+
+async def test_page_size_is_capped(client: AsyncClient, auth_header: dict[str, str]) -> None:
+    response = await client.get("/orders?limit=101", headers=auth_header)
+
+    assert response.status_code == 422
+
+
+async def test_unexpected_errors_share_the_shape(
+    client: AsyncClient, auth_header: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*_: Any) -> Any:
+        raise RuntimeError("connection string and other internals")
+
+    monkeypatch.setattr(order_methods, "list_orders", fail)
+
+    response = await client.get("/orders", headers=auth_header)
+
+    assert response.status_code == 500
+    body = response.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "INTERNAL_SERVER_ERROR"
+    assert body["error"]["message"] == "Something went wrong"
+    assert "internals" not in response.text
+
+
+async def test_errors_are_documented(client: AsyncClient) -> None:
+    schema = (await client.get("http://test/openapi.json")).json()
+    responses = schema["paths"]["/api/v1/orders/{order_id}"]["delete"]["responses"]
+
+    for code in ("401", "404", "422"):
+        content = responses[code]["content"]["application/json"]
+        assert content["schema"] == {"$ref": "#/components/schemas/ErrorOut"}
 ```

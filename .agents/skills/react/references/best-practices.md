@@ -20,25 +20,69 @@ The shared client lives in `lib/`, each feature's requests in its `api.ts`, and 
 // src/lib/api.ts
 import { env } from "./env"; // exports apiUrl, read from the framework's public env variable
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+/** The `api-design` shapes. Keys inside `data` and `meta` are the backend's own. */
+export interface Success<T, M = object> {
+  success: true;
+  data: T;
+  meta: M;
+}
+
+export interface PageMeta {
+  page: number;
+  limit: number;
+  total: number;
+}
+
+interface Failure {
+  success: false;
+  error: { code: string; message: string };
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(`Request failed with ${status} ${code}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function request<T, M>(path: string, init?: RequestInit): Promise<Success<T, M>> {
   const res = await fetch(`${env.apiUrl}${path}`, {
     ...init,
     headers: { "content-type": "application/json", ...init?.headers },
   });
-  if (!res.ok) throw new Error(`Request failed with ${res.status}`);
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+  if (res.status === 204) return { success: true, data: undefined as T, meta: {} as M };
+  const body = (await res.json().catch(() => null)) as Success<T, M> | Failure | null;
+  if (!res.ok || !body?.success) {
+    throw new ApiError(res.status, body?.success === false ? body.error.code : "UNKNOWN");
+  }
+  return body;
+}
+
+/** The record from a successful call. */
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await request<T, object>(path, init)).data;
+}
+
+/** One page of a list, with its totals in `meta`. */
+export function apiPage<T>(path: string, init?: RequestInit) {
+  return request<T[], PageMeta>(path, init);
 }
 ```
 
-Validate responses with Zod when you do not control the API.
+`ApiError.code` is what the UI translates; the server's `message` is for developers. Validate responses with Zod when you do not control the API.
 
 ```ts
 // src/features/orders/api.ts
-import { api } from "@/lib/api";
+import { api, apiPage } from "@/lib/api";
 import type { Order } from "./schema";
 
 export const listOrders = (page: number, signal: AbortSignal) =>
-  api<Order[]>(`/orders?page=${page}`, { signal });
+  apiPage<Order>(`/orders?page=${page}`, { signal });
 
 export const createOrder = (input: { title: string }) =>
   api<Order>("/orders", { method: "POST", body: JSON.stringify(input) });

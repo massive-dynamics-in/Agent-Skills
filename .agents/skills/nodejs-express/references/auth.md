@@ -147,18 +147,19 @@ export type AuthService = ReturnType<typeof createAuthService>;
 import type { Request, Response } from "express";
 import type { Credentials, RefreshInput } from "../schemas/auth.js";
 import type { AuthService } from "../services/auth.js";
+import { sendSuccess } from "../utils/response.js";
 
 export function createAuthController(auth: AuthService) {
   return {
     register: async (_req: Request, res: Response) => {
-      res.status(201).json({ data: await auth.register(res.locals.body as Credentials) });
+      sendSuccess(res, await auth.register(res.locals.body as Credentials), 201);
     },
     login: async (_req: Request, res: Response) => {
-      res.json({ data: await auth.login(res.locals.body as Credentials) });
+      sendSuccess(res, await auth.login(res.locals.body as Credentials));
     },
     refresh: async (_req: Request, res: Response) => {
       const { refreshToken } = res.locals.body as RefreshInput;
-      res.json({ data: await auth.refresh(refreshToken) });
+      sendSuccess(res, await auth.refresh(refreshToken));
     },
     logout: async (_req: Request, res: Response) => {
       const { refreshToken } = res.locals.body as RefreshInput;
@@ -177,6 +178,7 @@ import { createAuthController } from "../controllers/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { loginSchema, refreshSchema, registerSchema } from "../schemas/auth.js";
 import type { AuthService } from "../services/auth.js";
+import { AppError } from "../utils/errors.js";
 
 export function createAuthRouter(auth: AuthService) {
   const router = Router();
@@ -186,6 +188,7 @@ export function createAuthRouter(auth: AuthService) {
     limit: 10,
     standardHeaders: "draft-8",
     legacyHeaders: false,
+    handler: (_req, _res, next) => next(new AppError(429, "RATE_LIMITED", "Too many requests")),
   });
 
   router.post("/register", limiter, validate("body", registerSchema), controller.register);
@@ -218,6 +221,7 @@ import { authenticate } from "../../src/middlewares/authenticate.js";
 import { errorHandler } from "../../src/middlewares/error-handler.js";
 import { createAuthRouter } from "../../src/routes/auth.js";
 import { createAuthService, createMemoryAuthStore } from "../../src/services/auth.js";
+import { sendSuccess } from "../../src/utils/response.js";
 
 const secret = new TextEncoder().encode("test-secret-that-is-at-least-32-bytes");
 const account = { email: "ada@example.com", password: "correct horse battery" };
@@ -227,7 +231,7 @@ function buildApp() {
   app.use(express.json());
   app.use("/auth", createAuthRouter(createAuthService(createMemoryAuthStore(), secret)));
   app.get("/me", authenticate(secret), (_req, res) => {
-    res.json({ data: { id: res.locals.userId as string } });
+    sendSuccess(res, { id: res.locals.userId as string });
   });
   app.use(errorHandler);
   return app;
@@ -259,7 +263,9 @@ describe("auth", () => {
     const wrong = await request(app).post("/auth/login").send({ ...account, password: "nope" }).expect(401);
     const unknown = await request(app).post("/auth/login").send({ ...account, email: "x@example.com" }).expect(401);
 
-    expect(unknown.body).toEqual(wrong.body);
+    // Everything but the request id matches.
+    const { code, message } = wrong.body.error as { code: string; message: string };
+    expect(unknown.body.error).toMatchObject({ code, message });
   });
 
   it("revokes the whole login when a refresh token is reused", async () => {

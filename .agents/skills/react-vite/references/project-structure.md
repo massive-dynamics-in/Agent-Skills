@@ -26,17 +26,19 @@ Set up husky and lint-staged (the `typescript` skill's `references/git-hooks.md`
 }
 ```
 
+A project on ESLint, such as one from the shadcn template, uses `eslint --fix --no-warn-ignored` instead of `oxlint --fix`, plus `eslint-config-prettier` (the same reference).
+
 The template does not create a git repository; run `git init` first. Run `npx prettier --write .` once before the first commit, so the CI format check starts clean.
 
 ## Import boundaries
 
-Add to `.oxlintrc.json`, keeping what is there, so shared code cannot depend on features or pages:
+Shared code must not depend on features or pages. With Oxlint, add to `.oxlintrc.json`, keeping what is there:
 
 ```json
 {
   "overrides": [
     {
-      "files": ["src/{components,hooks,lib,stores}/**"],
+      "files": ["src/{components,hooks,lib,stores,services}/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -46,6 +48,16 @@ Add to `.oxlintrc.json`, keeping what is there, so shared code cannot depend on 
     }
   ]
 }
+```
+
+With ESLint, add to `eslint.config.js`:
+
+```js
+// inside defineConfig([...])
+{
+  files: ["src/{components,hooks,lib,stores,services}/**"],
+  rules: { "no-restricted-imports": ["error", { patterns: ["**/features/**", "**/pages/**", "**/layouts/**"] }] },
+},
 ```
 
 ## Layout

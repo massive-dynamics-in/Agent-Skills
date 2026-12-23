@@ -23,6 +23,7 @@ Runtime baseline for backend code. Framework skills (Express, NestJS) build on i
 - Handle `SIGTERM`/`SIGINT` and shut down cleanly.
 - Operational errors are typed and handled; programmer errors crash and restart.
 - New projects lint and format on every commit (husky).
+- Add packages by command (`npm install x`, `pnpm add x` or `yarn add x`, matching the lockfile), never by typing them into `package.json` and running a bare install.
 
 ## Structure
 

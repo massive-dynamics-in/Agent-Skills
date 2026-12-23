@@ -17,6 +17,13 @@
 - One layout per app. Do not add a second folder for a job an existing folder already does.
 - When a project already has a different layout, follow the project.
 
+## Dependencies and components
+
+- Add every package and UI component with its tool's command: `npm install x`, `pnpm add x`, `yarn add x`, `uv add x`, `pip install x` or `pip3 install x`, `flutter pub add x`, `npx shadcn@latest add button`.
+- Never type a dependency or a version into `package.json`, `pyproject.toml`, `requirements.txt` or `pubspec.yaml`, and never hand-write a component the CLI can add.
+- A bare `npm install`, `npm ci`, `uv sync` or `flutter pub get` only installs what is already recorded, as after a clone or in CI. It is not how a package gets added.
+- Use the package manager of the project's lockfile. With pip, record what was installed by command (`pip freeze > requirements.txt`).
+
 ## Skills
 
 Standards for this project live in `.agents/skills/<name>/SKILL.md`. (`.claude/skills` is a link to that folder.)

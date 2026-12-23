@@ -40,7 +40,7 @@ root_package = "app"
 name = "router -> service -> models -> schemas"
 type = "layers"
 layers = ["router", "service", "(models)", "(schemas)"]
-containers = ["app.users"]
+containers = ["app.products", "app.users"]
 ```
 
 `uv run lint-imports` fails when a lower layer imports a higher one. Add each new domain to `containers`, and run it in CI and before finishing.
@@ -72,6 +72,7 @@ Every package has an `__init__.py`.
 ```python
 # app/core/errors.py
 from http import HTTPStatus
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -87,32 +88,95 @@ class AppError(Exception):
         self.message = message
 
 
-async def app_error_handler(_: Request, exc: Exception) -> JSONResponse:
+def error_response(
+    request: Request,
+    status: int,
+    code: str,
+    message: str,
+    details: list[dict[str, str]] | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    error = {
+        "code": code,
+        "message": message,
+        "details": details or [],
+        "request_id": request.headers.get("x-request-id") or str(uuid4()),
+    }
+    return JSONResponse({"success": False, "error": error}, status, headers=headers)
+
+
+async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)  # noqa: S101
-    return JSONResponse({"error": {"code": exc.code, "message": exc.message}}, exc.status)
+    return error_response(request, exc.status, exc.code, exc.message)
 
 
-async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
+async def validation_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)  # noqa: S101
     # Field and message only. The submitted values are not echoed back.
     details = [
-        {"field": ".".join(str(part) for part in error["loc"]), "message": error["msg"]}
+        {"field": ".".join(str(part) for part in error["loc"][1:]), "message": error["msg"]}
         for error in exc.errors()
     ]
-    body = {"code": "VALIDATION_FAILED", "message": "Invalid request", "details": details}
-    return JSONResponse({"error": body}, 422)
+    return error_response(request, 422, "VALIDATION_FAILED", "Invalid request", details)
 
 
-async def http_error_handler(_: Request, exc: Exception) -> JSONResponse:
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, HTTPException)  # noqa: S101
-    body = {"code": HTTPStatus(exc.status_code).name, "message": str(exc.detail)}
-    return JSONResponse({"error": body}, exc.status_code, headers=exc.headers)
+    headers = dict(exc.headers) if exc.headers else None
+    code = HTTPStatus(exc.status_code).name
+    return error_response(request, exc.status_code, code, str(exc.detail), headers=headers)
+
+
+async def unhandled_error_handler(request: Request, _: Exception) -> JSONResponse:
+    # The server still logs the traceback. The client gets no internals.
+    return error_response(request, 500, "INTERNAL_SERVER_ERROR", "Something went wrong")
 
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(HTTPException, http_error_handler)
     app.add_exception_handler(AppError, app_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
+    app.add_exception_handler(Exception, unhandled_error_handler)
+```
+
+Every success response is a `Success` or a `Page`, the `api-design` shapes with snake_case keys.
+
+```python
+# app/core/responses.py
+from typing import Annotated, Any, Literal
+
+from fastapi import Query
+from pydantic import BaseModel, Field
+
+
+class Success[T](BaseModel):
+    success: Literal[True] = True
+    data: T
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class PageMeta(BaseModel):
+    page: int
+    limit: int
+    total: int
+
+
+class Page[T](BaseModel):
+    success: Literal[True] = True
+    data: list[T]
+    meta: PageMeta
+
+
+class PageParams(BaseModel):
+    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=20, ge=1, le=100)
+
+    @property
+    def skip(self) -> int:
+        return (self.page - 1) * self.limit
+
+
+Pagination = Annotated[PageParams, Query()]
 ```
 
 ```python
@@ -170,6 +234,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
 
+from app.core.responses import Success
 from app.users.schemas import UserCreate, UserOut
 from app.users.service import UserService
 
@@ -185,13 +250,64 @@ Service = Annotated[UserService, Depends(get_user_service)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create_user(data: UserCreate, service: Service) -> UserOut:
-    return await service.create(data)
+async def create_user(data: UserCreate, service: Service) -> Success[UserOut]:
+    return Success(data=await service.create(data))
 
 
 @router.get("/{user_id}")
-async def get_user(user_id: UUID, service: Service) -> UserOut:
-    return await service.get(user_id)
+async def get_user(user_id: UUID, service: Service) -> Success[UserOut]:
+    return Success(data=await service.get(user_id))
+```
+
+A list takes `page` and `limit` and returns a `Page`:
+
+```python
+# app/products/schemas.py
+from pydantic import BaseModel
+
+
+class ProductOut(BaseModel):
+    id: int
+    name: str
+```
+
+```python
+# app/products/service.py
+from app.products.schemas import ProductOut
+
+
+class ProductService:
+    """Replace the list with database access, which sorts, skips and limits there."""
+
+    def __init__(self) -> None:
+        names = ["Desk", "Chair", "Lamp"]
+        self._products = [ProductOut(id=number, name=name) for number, name in enumerate(names, 1)]
+
+    async def list_page(self, skip: int, limit: int) -> tuple[list[ProductOut], int]:
+        return self._products[skip : skip + limit], len(self._products)
+```
+
+```python
+# app/products/router.py
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from app.core.responses import Page, PageMeta, Pagination
+from app.products.schemas import ProductOut
+from app.products.service import ProductService
+
+router = APIRouter(prefix="/products", tags=["products"])
+
+
+Service = Annotated[ProductService, Depends(ProductService)]
+
+
+@router.get("")
+async def list_products(params: Pagination, service: Service) -> Page[ProductOut]:
+    products, total = await service.list_page(params.skip, params.limit)
+    meta = PageMeta(page=params.page, limit=params.limit, total=total)
+    return Page(data=products, meta=meta)
 ```
 
 ```python
@@ -202,6 +318,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.errors import register_error_handlers
+from app.products.router import router as products_router
 from app.users.router import router as users_router
 from app.users.service import UserService
 
@@ -216,6 +333,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(title="API", lifespan=lifespan)
     register_error_handlers(app)
+    app.include_router(products_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
 
     @app.get("/health")

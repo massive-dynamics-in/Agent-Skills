@@ -23,17 +23,31 @@ const LAYOUTS = {
   },
   "nodejs-nestjs": {
     references: /^(src\/((main|app\.module)\.ts$|common\/|config\/|[\w-]+\/((dto|entities)\/|[\w-]+\.(module|controller|service)(\.spec)?\.ts$))|test\/)/,
-    conventions: /^(src\/(configure-app\.ts$|common\/|config\/|[\w-]+\/(dto\/|[\w-]+\.(module|controller|methods|model)\.ts$))|test\/)/,
+    conventions: /^(src\/(configure-app\.ts$|common\/|config\/|[\w-]+\/(dto\/|[\w-]+\.(module|controller|methods|model)(\.spec)?\.ts$))|test\/)/,
   },
   postgresql: { references: /^(src\/(db|repositories)\/|tests\/)/, conventions: /^src\/db\// },
   "python-fastapi": {
     references: /^(app\/(main\.py$|core\/|[a-z_]+\/(router|service|schemas|models)\.py$)|tests\/)/,
     conventions: /^(app\/(main\.py$|(routes|controllers|methods|models|utils)\/)|tests\/)/,
   },
-  react: { references: /^src\/(components\/(ui|common)\/|features\/[\w-]+\/((components|hooks)\/|(api|schema)\.ts$)|(hooks|lib|stores|i18n|test|types|pages)\/)/ },
+  react: {
+    references: /^src\/(components\/(ui|common)\/|features\/[\w-]+\/((components|hooks)\/|(api|schema)\.ts$)|(hooks|lib|stores|i18n|test|types|pages)\/)/,
+    conventions: /^src\/(main\.tsx$|services\/(http|[\w-]+\.(service|schema))(\.test)?\.ts$|features\/[\w-]+\/((components|hooks)\/[a-z0-9-]+\.tsx?$|schema\.ts$))/,
+  },
   "react-nextjs": { references: /^src\/(app\/|proxy\.ts$|components\/(ui|common)\/|features\/[\w-]+\/|(i18n|lib)\/)/ },
   "react-vite": { references: /^src\/((main|router)\.tsx$|vite-env\.d\.ts$|(layouts|pages|lib|i18n)\/)/ },
 };
+
+// Dependencies are added by command, so no example may list them in a manifest.
+const MANIFEST = /^\s*"(dev|peer)?[dD]ependencies"\s*:|^(dev_)?dependencies\s*:|^(dependencies\s*=\s*\[|\[dependency-groups\])/m;
+
+function checkManifests(dir, report) {
+  for (const file of readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".md"))) {
+    for (const [, body] of readFileSync(join(dir, file), "utf8").matchAll(/^```\w*\n([\s\S]*?)^```/gm)) {
+      if (MANIFEST.test(body)) report(`${file}: lists dependencies in a manifest; show the install command instead`);
+    }
+  }
+}
 
 function checkLayout(name, dir, report) {
   if (!LAYOUTS[name]) return;
@@ -75,6 +89,7 @@ for (const { name } of skills) {
   }
   if (text.split("\n").length > 500) report("SKILL.md is over 500 lines");
   checkLayout(name, dir, report);
+  checkManifests(dir, report);
   const conventions = join(dir, "conventions.md");
   if (existsSync(join(dir, "conventions-examples.md")) && existsSync(conventions)) {
     if (!readFileSync(conventions, "utf8").includes("conventions-examples.md")) {

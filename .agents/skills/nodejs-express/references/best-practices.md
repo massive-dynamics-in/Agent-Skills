@@ -44,12 +44,14 @@ export function authenticate(secret: Uint8Array): RequestHandler {
 
 ```ts
 import { rateLimit } from "express-rate-limit";
+import { AppError } from "../utils/errors.js";
 
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  handler: (_req, _res, next) => next(new AppError(429, "RATE_LIMITED", "Too many requests")),
 });
 ```
 
@@ -61,7 +63,7 @@ Set `app.set("trust proxy", 1)` (the exact number of proxies). Never `true`: cli
 
 ## Responses
 
-- One envelope across the API: `{ data, meta? }` and `{ error: { code, message, details? } }`.
+- One shape across the API: `sendSuccess` for `{ success, data, meta }`, the error handler for `{ success, error }`. Never call `res.json` with another shape.
 - Map records to output objects; never return password hashes or internal fields.
 - `201` for creation, `204` with no body for deletion.
 

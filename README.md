@@ -74,7 +74,7 @@ Some skills have a `conventions.md` with opinionated choices: `react`, `flutter`
 
 Keep it, edit it, or delete it. Without it the skill falls back to common community practice.
 
-Where the conventions change the folder layout (`nodejs-express`, `nodejs-nestjs`, `python-fastapi`), a `conventions-examples.md` shows the code in that layout. Delete it together with `conventions.md`.
+Where the conventions change the folder layout (`react`, `nodejs-express`, `nodejs-nestjs`, `python-fastapi`), a `conventions-examples.md` shows the code in that layout. Delete it together with `conventions.md`.
 
 ## Contributing a skill
 
@@ -92,7 +92,7 @@ Where the conventions change the folder layout (`nodejs-express`, `nodejs-nestjs
 - A skill must still make sense when unrelated skills are deleted.
 - If it builds on another skill, add it to `REQUIRES` in `scripts/setup.mjs`.
 - Run `node scripts/validate.mjs`. It also rejects a code example whose path is outside the skill's layout, listed in that script.
-- After changing commands or code examples, run `node scripts/check-examples.mjs <target>`. It builds a project from the skill's own instructions and runs its checks. Targets are `express`, `nestjs`, `vite`, `nextjs`, `fastapi`, `postgresql`, `mongodb` and `flutter`, plus `express-conventions` and `fastapi-conventions` for the layouts the conventions switch to. It needs network access and the tools for that stack, builds Docker images when Docker is running, and never connects to a database.
+- After changing commands or code examples, run `node scripts/check-examples.mjs <target>`. It builds a project from the skill's own instructions and runs its checks. Targets are `express`, `nestjs`, `vite`, `nextjs`, `fastapi`, `postgresql`, `mongodb` and `flutter`, plus `express-conventions`, `vite-conventions` and `fastapi-conventions` for what the conventions switch to. It needs network access and the tools for that stack, builds Docker images when Docker is running, and never connects to a database.
 
 Version-specific advice was checked in December 2026. Libraries move quickly, and the project's installed versions always win.
 

@@ -1,8 +1,8 @@
 # Code in the conventions layout
 
-Companion to `conventions.md`. A user resource and authentication, end to end.
+Companion to `conventions.md`. Users, authentication and a paginated order list, end to end.
 
-Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/shutdown.ts`, and the auth schemas in `schemas/auth.ts`.
+Take these from `references/` and the `nodejs` skill unchanged: `app.ts`, `server.ts`, `middlewares/validate.ts`, `middlewares/authenticate.ts`, `middlewares/error-handler.ts`, `utils/response.ts`, `utils/errors.ts`, `utils/logger.ts`, `utils/shutdown.ts`, `schemas/pagination.ts`, and the auth schemas in `schemas/auth.ts`.
 
 ```bash
 npm install @node-rs/argon2 jose express-rate-limit
@@ -35,15 +35,6 @@ export const env = parsed.data;
 ```
 
 ```ts
-// src/utils/response.ts
-import type { Response } from "express";
-
-export function sendSuccess(res: Response, data: unknown, status = 200, meta: object = {}) {
-  res.status(status).json({ success: true, data, meta });
-}
-```
-
-```ts
 // src/utils/tokens.ts
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT } from "jose";
@@ -63,37 +54,6 @@ export function signAccessToken(userId: string) {
     .setExpirationTime("15m")
     .sign(accessSecret);
 }
-```
-
-```ts
-// src/middlewares/error-handler.ts
-import { randomUUID } from "node:crypto";
-import type { ErrorRequestHandler, RequestHandler } from "express";
-import { AppError, notFound } from "../utils/errors.js";
-import { logger } from "../utils/logger.js";
-
-export const unknownRoute: RequestHandler = () => {
-  throw notFound("Route not found");
-};
-
-function toAppError(err: unknown): AppError {
-  if (err instanceof AppError) return err;
-  // body-parser errors (bad JSON, payload too large) carry a 4xx status
-  const status = (err as { status?: number }).status;
-  if (status && status >= 400 && status < 500) {
-    return new AppError(status, "BAD_REQUEST", "Invalid request");
-  }
-  return new AppError(500, "INTERNAL_ERROR", "Something went wrong");
-}
-
-export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
-  if (res.headersSent) return next(err);
-
-  const requestId = req.header("x-request-id") ?? randomUUID();
-  const { status, code, message, details = [] } = toAppError(err);
-  if (status >= 500) logger.error({ err, requestId }, "unhandled error");
-  res.status(status).json({ success: false, error: { code, message, details, requestId } });
-};
 ```
 
 ## Models
@@ -159,6 +119,32 @@ export const refreshTokenModel = {
 };
 ```
 
+```ts
+// src/models/order.ts
+import { randomUUID } from "node:crypto";
+
+export interface Order {
+  id: string;
+  ownerId: string;
+  title: string;
+}
+
+const orders: Order[] = [];
+
+export const orderModel = {
+  async create(data: Omit<Order, "id">) {
+    const order = { id: randomUUID(), ...data };
+    orders.push(order);
+    return order;
+  },
+  /** Newest first. Let the database filter, sort, skip and limit. */
+  async listByOwner(ownerId: string, skip: number, limit: number) {
+    const owned = orders.filter((order) => order.ownerId === ownerId).reverse();
+    return { items: owned.slice(skip, skip + limit), total: owned.length };
+  },
+};
+```
+
 ## Schemas
 
 `schemas/auth.ts` comes from `references/auth.md`.
@@ -175,6 +161,15 @@ export const userParamsSchema = z.object({ id: z.uuid() });
 
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type UserParams = z.infer<typeof userParamsSchema>;
+```
+
+```ts
+// src/schemas/order.ts
+import { z } from "zod";
+
+export const createOrderSchema = z.strictObject({ title: z.string().trim().min(1).max(200) });
+
+export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 ```
 
 ## Methods
@@ -200,6 +195,24 @@ export async function getUser(id: string) {
   const user = await userModel.findById(id);
   if (!user) throw notFound("User not found");
   return toPublicUser(user);
+}
+```
+
+```ts
+// src/methods/order.ts
+import { type Order, orderModel } from "../models/order.js";
+import type { CreateOrderInput } from "../schemas/order.js";
+import type { PageQuery } from "../schemas/pagination.js";
+
+const toPublicOrder = ({ id, title }: Order) => ({ id, title });
+
+export async function createOrder(input: CreateOrderInput, ownerId: string) {
+  return toPublicOrder(await orderModel.create({ ...input, ownerId }));
+}
+
+export async function listOrders(ownerId: string, { page, limit }: PageQuery) {
+  const { items, total } = await orderModel.listByOwner(ownerId, (page - 1) * limit, limit);
+  return { items: items.map(toPublicOrder), total };
 }
 ```
 
@@ -281,6 +294,26 @@ export async function getById(_req: Request, res: Response) {
 ```
 
 ```ts
+// src/controllers/order.ts
+import type { Request, Response } from "express";
+import * as orderMethods from "../methods/order.js";
+import type { CreateOrderInput } from "../schemas/order.js";
+import type { PageQuery } from "../schemas/pagination.js";
+import { sendSuccess } from "../utils/response.js";
+
+export async function create(_req: Request, res: Response) {
+  const input = res.locals.body as CreateOrderInput;
+  sendSuccess(res, await orderMethods.createOrder(input, res.locals.userId as string), 201);
+}
+
+export async function list(_req: Request, res: Response) {
+  const query = res.locals.query as PageQuery;
+  const { items, total } = await orderMethods.listOrders(res.locals.userId as string, query);
+  sendSuccess(res, items, 200, { ...query, total });
+}
+```
+
+```ts
 // src/controllers/auth.ts
 import type { Request, Response } from "express";
 import * as authMethods from "../methods/auth.js";
@@ -326,6 +359,23 @@ userRouter.get("/:id", validate("params", userParamsSchema), userController.getB
 ```
 
 ```ts
+// src/routes/order.ts
+import { Router } from "express";
+import * as orderController from "../controllers/order.js";
+import { authenticate } from "../middlewares/authenticate.js";
+import { validate } from "../middlewares/validate.js";
+import { createOrderSchema } from "../schemas/order.js";
+import { pageQuerySchema } from "../schemas/pagination.js";
+import { accessSecret } from "../utils/tokens.js";
+
+export const orderRouter = Router();
+
+orderRouter.use(authenticate(accessSecret));
+orderRouter.post("/", validate("body", createOrderSchema), orderController.create);
+orderRouter.get("/", validate("query", pageQuerySchema), orderController.list);
+```
+
+```ts
 // src/routes/auth.ts
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -333,12 +383,14 @@ import { env } from "../config/env.js";
 import * as authController from "../controllers/auth.js";
 import { validate } from "../middlewares/validate.js";
 import { loginSchema, refreshSchema, registerSchema } from "../schemas/auth.js";
+import { AppError } from "../utils/errors.js";
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: env.NODE_ENV === "test" ? 1000 : 10,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+  handler: (_req, _res, next) => next(new AppError(429, "RATE_LIMITED", "Too many requests")),
 });
 
 export const authRouter = Router();
@@ -353,10 +405,12 @@ authRouter.post("/logout", validate("body", refreshSchema), authController.logou
 // src/routes/index.ts
 import { Router } from "express";
 import { authRouter } from "./auth.js";
+import { orderRouter } from "./order.js";
 import { userRouter } from "./user.js";
 
 export const apiRouter = Router();
 apiRouter.use("/auth", authRouter);
+apiRouter.use("/orders", orderRouter);
 apiRouter.use("/users", userRouter);
 ```
 
@@ -439,6 +493,43 @@ describe("auth and users", () => {
   it("cannot refresh after logout", async () => {
     await post("/auth/logout", { refreshToken: tokens.refreshToken }).expect(204);
     await post("/auth/refresh", { refreshToken: tokens.refreshToken }).expect(401);
+  });
+});
+```
+
+```ts
+// tests/integration/order.test.ts
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import { app } from "../../src/app.js";
+
+async function signIn() {
+  const account = { email: `${randomUUID()}@example.com`, password: "correct horse battery" };
+  const res = await request(app).post("/api/v1/auth/register").send(account).expect(201);
+  return (res.body.data as { accessToken: string }).accessToken;
+}
+
+describe("orders", () => {
+  const bearer = { type: "bearer" } as const;
+  const list = (token: string, query = "") => request(app).get(`/api/v1/orders${query}`).auth(token, bearer);
+
+  it("pages through only the caller's orders, newest first", async () => {
+    const [owner, other] = [await signIn(), await signIn()];
+    for (const title of ["Desk", "Chair"]) {
+      await request(app).post("/api/v1/orders").auth(owner, bearer).send({ title }).expect(201);
+    }
+
+    const first = await list(owner, "?limit=1").expect(200);
+    const second = await list(owner, "?limit=1&page=2").expect(200);
+
+    expect(first.body).toMatchObject({ data: [{ title: "Chair" }], meta: { page: 1, limit: 1, total: 2 } });
+    expect(second.body).toMatchObject({ data: [{ title: "Desk" }], meta: { page: 2, limit: 1, total: 2 } });
+    expect((await list(other).expect(200)).body).toMatchObject({ data: [], meta: { total: 0 } });
+  });
+
+  it("caps the page size", async () => {
+    await list(await signIn(), "?limit=101").expect(422);
   });
 });
 ```
